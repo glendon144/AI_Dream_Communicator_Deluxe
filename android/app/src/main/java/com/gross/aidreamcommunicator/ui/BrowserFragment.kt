@@ -15,6 +15,26 @@ import com.gross.aidreamcommunicator.network.NavigatorRpc
 class BrowserFragment : Fragment() {
     private var _binding: FragmentBrowserBinding? = null
     private val binding get() = _binding!!
+    private var pendingUrl: String? = null
+
+    /** Normalize raw input: trim, prepend https:// when no scheme present. */
+    private fun normalize(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.contains("://")) trimmed else "https://$trimmed"
+    }
+
+    /** Public entry for MainActivity URL bar. Safe to call before view exists. */
+    fun navigateTo(rawUrl: String) {
+        val url = normalize(rawUrl)
+        try {
+            NavigatorRpc.validateFetchUrl(url)
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(requireContext(), "Blocked: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val wv = _binding?.webView
+        if (wv != null) wv.loadUrl(url) else pendingUrl = url
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -31,7 +51,8 @@ class BrowserFragment : Fragment() {
                     } catch (e: Exception) { true }
                 }
             }
-            loadUrl("https://example.com")
+            loadUrl(pendingUrl ?: "https://example.com")
+            pendingUrl = null
             // Bridge for WebMCP: mirrors qt_panes.py _run_webmcp_js
             addJavascriptInterface(WebMcpBridge(), "AndroidWebMcp")
         }

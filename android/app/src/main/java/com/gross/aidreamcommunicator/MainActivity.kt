@@ -13,14 +13,9 @@ import com.gross.aidreamcommunicator.ui.PiKitFragment
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
+    private val browserFragment = BrowserFragment()
 
-    private val tabs = listOf(
-        "Browser" to { BrowserFragment() },
-        "Archive" to { ArchiveFragment() },
-        "Memory" to { MemoryWeaveFragment() },
-        "PiKit" to { PiKitFragment() },
-        "FunKit" to { FunKitFragment() }
-    )
+    private val tabTitles = listOf("Browser", "Archive", "Memory", "PiKit", "FunKit")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,20 +24,31 @@ class MainActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
 
         binding.viewPager.adapter = object : FragmentStateAdapter(this) {
-            override fun getItemCount() = tabs.size
-            override fun createFragment(position: Int) = tabs[position].second.invoke()
+            override fun getItemCount() = tabTitles.size
+            override fun createFragment(position: Int) = when (position) {
+                0 -> browserFragment
+                1 -> ArchiveFragment()
+                2 -> MemoryWeaveFragment()
+                3 -> PiKitFragment()
+                else -> FunKitFragment()
+            }
         }
 
         TabLayoutMediator(binding.tabLayout, binding.viewPager) { tab, pos ->
-            tab.text = tabs[pos].first
+            tab.text = tabTitles[pos]
         }.attach()
 
         binding.urlBar.setOnEditorActionListener { _, _, _ ->
-            (binding.viewPager.adapter as? FragmentStateAdapter)
-            // Forward URL to browser fragment via shared ViewModel in real impl
-            binding.viewPager.currentItem = 0
-            false
+            goToUrl()
+            true
         }
-        binding.btnGo.setOnClickListener { binding.viewPager.currentItem = 0 }
+        binding.btnGo.setOnClickListener { goToUrl() }
+    }
+
+    private fun goToUrl() {
+        val raw = binding.urlBar.text?.toString()?.trim().orEmpty()
+        if (raw.isEmpty()) return
+        binding.viewPager.currentItem = 0
+        browserFragment.navigateTo(raw)
     }
 }
