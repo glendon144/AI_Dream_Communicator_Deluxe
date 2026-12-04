@@ -1,7 +1,9 @@
 <resources>
-    <style name="Theme.AIDreamCommunicator" parent="Theme.Material3.DayNight">
+    <style name="Theme.AIDreamCommunicator" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">#3F51B5</item>
         <item name="colorPrimaryVariant">#303F9F</item>
         <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
     </style>
 </resources>
