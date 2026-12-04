@@ -31,6 +31,18 @@ interface WeaveDao {
 }
 
 @Dao
+interface HistoryDao {
+    @Insert
+    suspend fun insert(entry: HistoryEntry): Long
+
+    @Query("SELECT * FROM history ORDER BY visitedAt DESC LIMIT 500")
+    fun observeAll(): Flow<List<HistoryEntry>>
+
+    @Query("DELETE FROM history")
+    suspend fun clear()
+}
+
+@Dao
 interface DreamCaptureDao {
     @Insert suspend fun insert(capture: DreamCapture): Long
     @Query("SELECT * FROM session_captures WHERE id = :id")

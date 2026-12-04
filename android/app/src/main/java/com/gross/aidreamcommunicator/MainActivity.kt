@@ -20,6 +20,12 @@ class MainActivity : AppCompatActivity() {
             binding.viewPager.currentItem = 0
         }
     }
+    private val memoryFragment = MemoryWeaveFragment().apply {
+        onPageClick = { url ->
+            browserFragment.navigateTo(url)
+            binding.viewPager.currentItem = 0
+        }
+    }
 
     private val tabTitles = listOf("Browser", "Archive", "Memory", "PiKit", "FunKit")
 
@@ -34,7 +40,7 @@ class MainActivity : AppCompatActivity() {
             override fun createFragment(position: Int) = when (position) {
                 0 -> browserFragment
                 1 -> archiveFragment
-                2 -> MemoryWeaveFragment()
+                2 -> memoryFragment
                 3 -> PiKitFragment()
                 else -> FunKitFragment()
             }

@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import com.gross.aidreamcommunicator.capture.CaptureManager
 import com.gross.aidreamcommunicator.capture.HtmlSanitizer
 import com.gross.aidreamcommunicator.data.DatabaseProvider
+import com.gross.aidreamcommunicator.data.HistoryEntry
 import com.gross.aidreamcommunicator.databinding.FragmentBrowserBinding
 import com.gross.aidreamcommunicator.network.NavigatorRpc
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ class BrowserFragment : Fragment() {
     private var _binding: FragmentBrowserBinding? = null
     private val binding get() = _binding!!
     private var pendingUrl: String? = null
+    private var lastLoadWasArchived = false
 
     /** Public entry for MainActivity URL bar. Safe to call before view exists. */
     fun navigateTo(rawUrl: String) {
@@ -32,6 +34,7 @@ class BrowserFragment : Fragment() {
             return
         }
         val wv = _binding?.webView
+        lastLoadWasArchived = false
         if (wv != null) {
             wv.settings.javaScriptEnabled = true
             wv.loadUrl(url)
@@ -45,6 +48,7 @@ class BrowserFragment : Fragment() {
      */
     fun loadArchivedPage(html: String, baseUrl: String?) {
         val wv = _binding?.webView ?: return
+        lastLoadWasArchived = true
         val clean = HtmlSanitizer.sanitizeForReader(html)
         wv.settings.javaScriptEnabled = false
         wv.loadDataWithBaseURL(baseUrl, clean, "text/html", "utf-8", null)
@@ -58,11 +62,27 @@ class BrowserFragment : Fragment() {
             settings.domStorageEnabled = true
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    // A tapped link leaves any recovered snapshot: this is a live load
+                    lastLoadWasArchived = false
                     // Port of _validate_fetch_url allowlist
                     return try {
                         NavigatorRpc.validateFetchUrl(request.url.toString())
                         false
                     } catch (e: Exception) { true }
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    super.onPageFinished(view, url)
+                    if (lastLoadWasArchived) return
+                    if (!url.startsWith("http://") && !url.startsWith("https://")) return
+                    val title = view.title ?: url
+                    lifecycleScope.launch {
+                        try {
+                            DatabaseProvider.get(requireContext()).historyDao().insert(
+                                HistoryEntry(url = url, title = title, visitedAt = java.time.Instant.now().toString())
+                            )
+                        } catch (_: Exception) { /* history is best-effort */ }
+                    }
                 }
             }
             loadUrl(pendingUrl ?: "https://example.com")
