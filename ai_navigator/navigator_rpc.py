@@ -57,27 +57,29 @@ DEFAULT_OPML_PATH = "archive_export.opml"
 
 def ensure_archive_table(db_path: Path):
     conn = sqlite3.connect(db_path)
-    cur = conn.cursor()
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS archive_pages (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            url TEXT,
-            title TEXT,
-            captured_at TEXT,
-            snippet TEXT,
-            html TEXT,
-            clean_html TEXT
-        );
-        """
-    )
-    # tolerate existing clean_html
     try:
-        cur.execute("ALTER TABLE archive_pages ADD COLUMN clean_html TEXT;")
-    except sqlite3.OperationalError:
-        pass
-    conn.commit()
-    conn.close()
+        cur = conn.cursor()
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS archive_pages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                url TEXT,
+                title TEXT,
+                captured_at TEXT,
+                snippet TEXT,
+                html TEXT,
+                clean_html TEXT
+            );
+            """
+        )
+        # tolerate existing clean_html
+        try:
+            cur.execute("ALTER TABLE archive_pages ADD COLUMN clean_html TEXT;")
+        except sqlite3.OperationalError:
+            pass
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def html_to_snippet(html: str, max_len: int = 500) -> str:
@@ -115,18 +117,20 @@ def save_archive_page(db_path: Path, url: str, title: str, html: str) -> int:
     clean_html = sanitize_html_for_reader(html)
 
     conn = sqlite3.connect(db_path)
-    cur = conn.cursor()
-    cur.execute(
-        """
-        INSERT INTO archive_pages (url, title, captured_at, snippet, html, clean_html)
-        VALUES (?, ?, ?, ?, ?, ?);
-        """,
-        (url, title, captured_at, snippet, html, clean_html),
-    )
-    rowid = cur.lastrowid
-    conn.commit()
-    conn.close()
-    return int(rowid)
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT INTO archive_pages (url, title, captured_at, snippet, html, clean_html)
+            VALUES (?, ?, ?, ?, ?, ?);
+            """,
+            (url, title, captured_at, snippet, html, clean_html),
+        )
+        rowid = cur.lastrowid
+        conn.commit()
+        return int(rowid)
+    finally:
+        conn.close()
 
 
 def _clean_for_capsule(s: str) -> str:
@@ -297,92 +301,100 @@ class NavigatorRPC:
         self, limit: int = 100, offset: int = 0, query: Optional[str] = None
     ):
         conn = sqlite3.connect(self.db_path)
-        cur = conn.cursor()
-        if query:
-            like = f"%{query}%"
-            cur.execute(
-                """
-                SELECT id, title, url, captured_at, snippet
-                FROM archive_pages
-                WHERE title LIKE ? OR url LIKE ? OR snippet LIKE ?
-                ORDER BY captured_at DESC
-                LIMIT ? OFFSET ?;
-                """,
-                (like, like, like, int(limit), int(offset)),
-            )
-        else:
-            cur.execute(
-                """
-                SELECT id, title, url, captured_at, snippet
-                FROM archive_pages
-                ORDER BY captured_at DESC
-                LIMIT ? OFFSET ?;
-                """,
-                (int(limit), int(offset)),
-            )
-        rows = cur.fetchall()
-        conn.close()
-        return [
-            {
-                "id": r[0],
-                "title": r[1],
-                "url": r[2],
-                "captured_at": r[3],
-                "snippet": r[4],
-            }
-            for r in rows
-        ]
+        try:
+            cur = conn.cursor()
+            if query:
+                like = f"%{query}%"
+                cur.execute(
+                    """
+                    SELECT id, title, url, captured_at, snippet
+                    FROM archive_pages
+                    WHERE title LIKE ? OR url LIKE ? OR snippet LIKE ?
+                    ORDER BY captured_at DESC
+                    LIMIT ? OFFSET ?;
+                    """,
+                    (like, like, like, int(limit), int(offset)),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT id, title, url, captured_at, snippet
+                    FROM archive_pages
+                    ORDER BY captured_at DESC
+                    LIMIT ? OFFSET ?;
+                    """,
+                    (int(limit), int(offset)),
+                )
+            rows = cur.fetchall()
+            return [
+                {
+                    "id": r[0],
+                    "title": r[1],
+                    "url": r[2],
+                    "captured_at": r[3],
+                    "snippet": r[4],
+                }
+                for r in rows
+            ]
+        finally:
+            conn.close()
 
     def get_snapshot(self, id: int):
         conn = sqlite3.connect(self.db_path)
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT id, title, url, captured_at, snippet FROM archive_pages WHERE id = ?;",
-            (int(id),),
-        )
-        row = cur.fetchone()
-        conn.close()
-        if not row:
-            raise RPCError(-32004, f"snapshot {id} not found")
-        return {
-            "id": row[0],
-            "title": row[1],
-            "url": row[2],
-            "captured_at": row[3],
-            "snippet": row[4],
-        }
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT id, title, url, captured_at, snippet FROM archive_pages WHERE id = ?;",
+                (int(id),),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise RPCError(-32004, f"snapshot {id} not found")
+            return {
+                "id": row[0],
+                "title": row[1],
+                "url": row[2],
+                "captured_at": row[3],
+                "snippet": row[4],
+            }
+        finally:
+            conn.close()
 
     def get_snapshot_html(self, id: int, reader_mode: bool = True):
         conn = sqlite3.connect(self.db_path)
-        cur = conn.cursor()
-        if reader_mode:
-            cur.execute(
-                "SELECT COALESCE(clean_html, html) FROM archive_pages WHERE id = ?;",
-                (int(id),),
-            )
-        else:
-            cur.execute("SELECT html FROM archive_pages WHERE id = ?;", (int(id),))
-        row = cur.fetchone()
-        conn.close()
-        if not row or not row[0]:
-            raise RPCError(-32004, f"snapshot {id} has no html")
-        return {"html": row[0]}
+        try:
+            cur = conn.cursor()
+            if reader_mode:
+                cur.execute(
+                    "SELECT COALESCE(clean_html, html) FROM archive_pages WHERE id = ?;",
+                    (int(id),),
+                )
+            else:
+                cur.execute("SELECT html FROM archive_pages WHERE id = ?;", (int(id),))
+            row = cur.fetchone()
+            if not row or not row[0]:
+                raise RPCError(-32004, f"snapshot {id} has no html")
+            return {"html": row[0]}
+        finally:
+            conn.close()
 
     def context_capsule(self, id: int, hard_cap_chars: int = 6500):
         conn = sqlite3.connect(self.db_path)
-        cur = conn.cursor()
-        cur.execute(
-            """
-            SELECT title, url, captured_at, snippet, COALESCE(clean_html, html)
-            FROM archive_pages
-            WHERE id = ?;
-            """,
-            (int(id),),
-        )
-        row = cur.fetchone()
-        conn.close()
-        if not row:
-            raise RPCError(-32004, f"snapshot {id} not found")
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT title, url, captured_at, snippet, COALESCE(clean_html, html)
+                FROM archive_pages
+                WHERE id = ?;
+                """,
+                (int(id),),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise RPCError(-32004, f"snapshot {id} not found")
+        finally:
+            conn.close()
         title, url, captured_at, snippet, body = row
         capsule = build_context_capsule_for_snapshot(
             title=title or url or "(untitled)",
@@ -409,31 +421,105 @@ class NavigatorRPC:
         finally:
             conn.close()
 
+    def _validate_out_path(self, out_path: str) -> Path:
+        p = Path(str(out_path)).expanduser()
+        # Reject path traversal components
+        if ".." in p.parts:
+            raise RPCError(-32007, f"out_path must not contain '..': {out_path}")
+        # Resolve against allowed base (cwd) if relative; if absolute, ensure within safe roots
+        if not p.is_absolute():
+            p = (Path.cwd() / p).resolve()
+        else:
+            p = p.resolve()
+        # Allow only writes under cwd, /tmp, or storage directory
+        allowed_roots = [Path.cwd().resolve(), Path("/tmp").resolve(), (Path.cwd() / "storage").resolve()]
+        # Also allow the configured db_path parent
+        try:
+            db_parent = Path(self.db_path).resolve().parent
+            if db_parent not in allowed_roots:
+                allowed_roots.append(db_parent)
+        except Exception:
+            pass
+        if not any(str(p).startswith(str(r)) for r in allowed_roots):
+            # Fallback: place file by basename in cwd
+            safe_name = Path(out_path).name
+            if ".." in safe_name or "/" in safe_name or "\\" in safe_name:
+                raise RPCError(-32007, f"invalid out_path: {out_path}")
+            p = (Path.cwd() / safe_name).resolve()
+        # Ensure suffix is .opml
+        if p.suffix.lower() != ".opml":
+            raise RPCError(-32007, f"out_path must end with .opml: {out_path}")
+        return p
+
     def export_opml(self, owner_name: str = "Glen", out_path: str = DEFAULT_OPML_PATH):
         if not aopmlengine:
             raise RPCError(-32010, "aopmlengine not available")
+        safe_path = self._validate_out_path(out_path)
+        safe_path.parent.mkdir(parents=True, exist_ok=True)
         xml = aopmlengine.export_archive_to_opml(
             db_path=str(self.db_path),
-            out_path=str(out_path),
+            out_path=str(safe_path),
             owner_name=owner_name,
         )
         # aopmlengine writes to file; we also return the XML for convenience
-        return {"out_path": out_path, "xml": xml}
+        return {"out_path": str(safe_path), "xml": xml}
 
     def archive_raw(self, url: str, title: str, html: str):
         rowid = save_archive_page(self.db_path, url=url, title=title, html=html)
         return {"id": rowid}
 
+    def _validate_fetch_url(self, url: str) -> str:
+        from urllib.parse import urlparse
+        import ipaddress
+
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https"):
+            raise RPCError(-32007, f"only http/https allowed: {url}")
+        if not parsed.netloc:
+            raise RPCError(-32007, f"invalid URL: {url}")
+        host = parsed.hostname or ""
+        # Block private / loopback / metadata IPs
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+                raise RPCError(-32007, f"private IP blocked: {host}")
+        except ValueError:
+            # hostname, not IP — block known metadata hosts
+            if host.lower() in ("localhost", "127.0.0.1", "0.0.0.0"):
+                raise RPCError(-32007, f"loopback blocked: {host}")
+            if host == "169.254.169.254":
+                raise RPCError(-32007, f"metadata IP blocked: {host}")
+        return url
+
     def archive_fetch(self, url: str, title: Optional[str] = None, timeout: int = 20):
         if not requests:
             raise RPCError(-32020, "requests module not available")
-        resp = requests.get(url, timeout=timeout)
+        safe_url = self._validate_fetch_url(url)
+        # Clamp timeout and size
+        timeout = max(1, min(int(timeout), 30))
+        resp = requests.get(safe_url, timeout=timeout, stream=True)
         resp.raise_for_status()
-        title_guess = title or url
+        # Size cap 10 MB
+        max_bytes = 10 * 1024 * 1024
+        content_length = resp.headers.get("Content-Length")
+        if content_length and int(content_length) > max_bytes:
+            raise RPCError(-32007, f"response too large: {content_length} bytes")
+        chunks = []
+        total = 0
+        for chunk in resp.iter_content(chunk_size=8192, decode_unicode=True):
+            if chunk:
+                if isinstance(chunk, bytes):
+                    chunk = chunk.decode(resp.encoding or "utf-8", errors="replace")
+                total += len(chunk)
+                if total > max_bytes:
+                    raise RPCError(-32007, f"response exceeded {max_bytes} bytes")
+                chunks.append(chunk)
+        text = "".join(chunks) if chunks else (resp.text[:max_bytes] if hasattr(resp, "text") else "")
+        title_guess = title or safe_url
         rowid = save_archive_page(
-            self.db_path, url=url, title=title_guess, html=resp.text
+            self.db_path, url=safe_url, title=title_guess, html=text
         )
-        return {"id": rowid, "bytes": len(resp.text)}
+        return {"id": rowid, "bytes": len(text)}
 
 
 # -------------------------- Flask app --------------------------

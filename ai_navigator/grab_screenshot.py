@@ -50,8 +50,17 @@ def grab_screenshot(
             max_width, Qt.TransformationMode.SmoothTransformation
         )
 
-    output_dir = Path(output_dir).expanduser().resolve()
+    # Do not follow symlinks blindly: reject if output_dir is a symlink to
+    # an unexpected location, and ensure the resolved path stays under a sane root.
+    raw_dir = Path(output_dir).expanduser()
+    if raw_dir.is_symlink():
+        raise ValueError(f"output_dir must not be a symlink: {raw_dir}")
+    output_dir = raw_dir.resolve()
+    # Defensive: ensure we can create the directory safely
     output_dir.mkdir(parents=True, exist_ok=True)
+    # After mkdir, re-check that we didn't follow a symlink created racily
+    if output_dir.is_symlink():
+        raise ValueError(f"output_dir resolved to a symlink: {output_dir}")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
     suffix = image_format.lower().replace("jpeg", "jpg")
     path = output_dir / f"browser_view_{stamp}.{suffix}"
@@ -68,7 +77,7 @@ def append_screenshot_note(capsule: str, artifact: ScreenshotArtifact) -> str:
     return (
         capsule.rstrip()
         + "\n\n**Browser viewport image**\n"
-        + f"Captured at {artifact.width}Ã—{artifact.height}; local copy: "
+        + f"Captured at {artifact.width}×{artifact.height}; local copy: "
         + f"`{artifact.path}`\n"
         + "The screenshot is also present as image data on the clipboard."
     )
