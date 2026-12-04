@@ -20,7 +20,9 @@ import kotlinx.coroutines.launch
 class ArchiveFragment : Fragment() {
     private var _binding: FragmentArchiveBinding? = null
     private val binding get() = _binding!!
-    private val adapter = ArchiveAdapter()
+    /** Set by MainActivity: tapping a snapshot restores it in the browser. */
+    var onItemClick: ((ArchivePage) -> Unit)? = null
+    private val adapter = ArchiveAdapter { onItemClick?.invoke(it) }
 
     override fun onCreateView(inflater: LayoutInflater, c: ViewGroup?, s: Bundle?): View {
         _binding = FragmentArchiveBinding.inflate(inflater, c, false)
@@ -35,7 +37,9 @@ class ArchiveFragment : Fragment() {
 
     override fun onDestroyView() { super.onDestroyView(); _binding = null }
 
-    private class ArchiveAdapter : ListAdapter<ArchivePage, ArchiveAdapter.VH>(DIFF) {
+    private class ArchiveAdapter(
+        private val onClick: (ArchivePage) -> Unit
+    ) : ListAdapter<ArchivePage, ArchiveAdapter.VH>(DIFF) {
         companion object {
             val DIFF = object : DiffUtil.ItemCallback<ArchivePage>() {
                 override fun areItemsTheSame(a: ArchivePage, b: ArchivePage) = a.id == b.id
@@ -52,6 +56,7 @@ class ArchiveFragment : Fragment() {
             val item = getItem(pos)
             h.title.text = item.title.ifEmpty { item.url }
             h.sub.text = "${item.capturedAt} · ${item.url}"
+            h.itemView.setOnClickListener { onClick(item) }
         }
     }
 }

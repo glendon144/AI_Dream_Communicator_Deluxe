@@ -14,6 +14,12 @@ import com.gross.aidreamcommunicator.ui.PiKitFragment
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private val browserFragment = BrowserFragment()
+    private val archiveFragment = ArchiveFragment().apply {
+        onItemClick = { page ->
+            browserFragment.loadArchivedPage(page.html, page.url)
+            binding.viewPager.currentItem = 0
+        }
+    }
 
     private val tabTitles = listOf("Browser", "Archive", "Memory", "PiKit", "FunKit")
 
@@ -27,7 +33,7 @@ class MainActivity : AppCompatActivity() {
             override fun getItemCount() = tabTitles.size
             override fun createFragment(position: Int) = when (position) {
                 0 -> browserFragment
-                1 -> ArchiveFragment()
+                1 -> archiveFragment
                 2 -> MemoryWeaveFragment()
                 3 -> PiKitFragment()
                 else -> FunKitFragment()
@@ -46,6 +52,9 @@ class MainActivity : AppCompatActivity() {
         binding.btnArchive.setOnClickListener {
             binding.viewPager.currentItem = 0
             browserFragment.archiveCurrentPage()
+        }
+        binding.btnRecover.setOnClickListener {
+            binding.viewPager.currentItem = 1
         }
     }
 

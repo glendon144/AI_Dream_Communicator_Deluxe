@@ -11,6 +11,7 @@ import android.webkit.WebViewClient
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.gross.aidreamcommunicator.capture.CaptureManager
+import com.gross.aidreamcommunicator.capture.HtmlSanitizer
 import com.gross.aidreamcommunicator.data.DatabaseProvider
 import com.gross.aidreamcommunicator.databinding.FragmentBrowserBinding
 import com.gross.aidreamcommunicator.network.NavigatorRpc
@@ -21,15 +22,9 @@ class BrowserFragment : Fragment() {
     private val binding get() = _binding!!
     private var pendingUrl: String? = null
 
-    /** Normalize raw input: trim, prepend https:// when no scheme present. */
-    private fun normalize(raw: String): String {
-        val trimmed = raw.trim()
-        return if (trimmed.contains("://")) trimmed else "https://$trimmed"
-    }
-
     /** Public entry for MainActivity URL bar. Safe to call before view exists. */
     fun navigateTo(rawUrl: String) {
-        val url = normalize(rawUrl)
+        val url = NavigatorRpc.normalizeUrl(rawUrl)
         try {
             NavigatorRpc.validateFetchUrl(url)
         } catch (e: Exception) {
@@ -37,7 +32,22 @@ class BrowserFragment : Fragment() {
             return
         }
         val wv = _binding?.webView
-        if (wv != null) wv.loadUrl(url) else pendingUrl = url
+        if (wv != null) {
+            wv.settings.javaScriptEnabled = true
+            wv.loadUrl(url)
+        } else pendingUrl = url
+    }
+
+    /**
+     * Restore an archived snapshot stripped of active content.
+     * JS is disabled for the recovered load (external links still work);
+     * live browsing via [navigateTo] re-enables it.
+     */
+    fun loadArchivedPage(html: String, baseUrl: String?) {
+        val wv = _binding?.webView ?: return
+        val clean = HtmlSanitizer.sanitizeForReader(html)
+        wv.settings.javaScriptEnabled = false
+        wv.loadDataWithBaseURL(baseUrl, clean, "text/html", "utf-8", null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")

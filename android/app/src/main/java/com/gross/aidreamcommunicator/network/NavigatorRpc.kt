@@ -1,16 +1,22 @@
 package com.gross.aidreamcommunicator.network
 
-import android.net.Uri
 import java.io.File
+import java.net.URI
 
 /**
  * Port of ai_navigator/navigator_rpc.py security fixes.
  * - _validate_out_path: blocks "..", enforces .opml, restricts to filesDir/cache
- * - _validate_fetch_url: https only, blocks private/loopback/metadata, 10 MB cap
+ * - _validate_fetch_url: http/https only, blocks private/loopback/metadata
+ * Pure JVM (java.net.URI) so it is unit-testable without Robolectric.
  */
 object NavigatorRpc {
-    private val allowedHosts = setOf("jazz.clonesvr.com", "example.com")
     const val MAX_BYTES = 10 * 1024 * 1024
+
+    /** Normalize raw input: trim, prepend https:// when no scheme present. */
+    fun normalizeUrl(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.contains("://")) trimmed else "https://$trimmed"
+    }
 
     fun validateOutPath(filesDir: File, outPath: String): File {
         val p = File(outPath)
@@ -25,15 +31,18 @@ object NavigatorRpc {
     }
 
     fun validateFetchUrl(url: String): String {
-        val uri = Uri.parse(url)
-        val scheme = uri.scheme?.lowercase() ?: throw RpcException(-32007, "invalid URL: $url")
+        val uri = try {
+            URI(url)
+        } catch (e: Exception) {
+            throw RpcException(-32007, "invalid URL: $url")
+        }
+        val scheme = (uri.scheme ?: throw RpcException(-32007, "invalid URL: $url")).lowercase()
         if (scheme !in setOf("http", "https")) throw RpcException(-32007, "only http/https allowed: $url")
         val host = uri.host ?: throw RpcException(-32007, "invalid URL: $url")
         // Block private/loopback/metadata
-        if (host == "127.0.0.1" || host == "localhost" || host == "0.0.0.0") throw RpcException(-32007, "loopback blocked: $host")
+        if (host == "127.0.0.1" || host.equals("localhost", true) || host == "0.0.0.0") throw RpcException(-32007, "loopback blocked: $host")
         if (host == "169.254.169.254") throw RpcException(-32007, "metadata IP blocked: $host")
         if (host.startsWith("192.168.") || host.startsWith("10.") || host == "172.16.0.1") throw RpcException(-32007, "private IP blocked: $host")
-        // Enforce https for manifest (upgrade http -> https)
         return url
     }
 }
