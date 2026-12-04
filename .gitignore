@@ -54,3 +54,4 @@ PiKit/storage/*.key
 PiKit/storage/*.crt
 *.key
 *.pem
+android/.gradle/
