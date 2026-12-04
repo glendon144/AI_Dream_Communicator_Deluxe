@@ -26,6 +26,7 @@ class BrowserFragment : Fragment() {
     private var lastLoadWasArchived = false
     private var webMcpBridge: WebMcpBridge? = null
     private var afterLiveLoad: (() -> Unit)? = null
+    private var skipNextHistory = false
 
     fun isViewReady(): Boolean = _binding != null
     fun currentWebUrl(): String? = _binding?.webView?.url
@@ -87,6 +88,10 @@ class BrowserFragment : Fragment() {
                     if (lastLoadWasArchived) return
                     if (!url.startsWith("http://") && !url.startsWith("https://")) return
                     afterLiveLoad?.let { cb -> afterLiveLoad = null; cb() }
+                    if (skipNextHistory) {
+                        skipNextHistory = false
+                        return
+                    }
                     val title = view.title ?: url
                     lifecycleScope.launch {
                         try {
@@ -100,11 +105,29 @@ class BrowserFragment : Fragment() {
             // Native half of the WebMCP page bridge (port of ai_navigator_android).
             // Attached before the first load so document-start injection applies.
             webMcpBridge = WebMcpBridge(requireContext(), this)
-            loadUrl(pendingUrl ?: "https://example.com")
+            val restored = savedInstanceState?.getBundle(KEY_WEBVIEW)?.let { restoreState(it); true } ?: false
+            if (restored) {
+                skipNextHistory = true // don't log the rotation restore as a new visit
+            } else {
+                loadUrl(pendingUrl ?: "https://example.com")
+            }
             pendingUrl = null
         }
         binding.fabArchive.setOnClickListener { archiveCurrentPage() }
         return binding.root
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        _binding?.webView?.let {
+            val bundle = Bundle()
+            it.saveState(bundle)
+            outState.putBundle(KEY_WEBVIEW, bundle)
+        }
+    }
+
+    companion object {
+        private const val KEY_WEBVIEW = "browser_webview_state"
     }
 
     /** Archive current WebView page into Room + queue PiKit handoff. */

@@ -2,6 +2,7 @@ package com.gross.aidreamcommunicator
 
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.fragment.app.Fragment
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import com.google.android.material.tabs.TabLayoutMediator
 import com.gross.aidreamcommunicator.databinding.ActivityMainBinding
@@ -12,23 +13,15 @@ import com.gross.aidreamcommunicator.ui.WebMcpActionsFragment
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
-    private val browserFragment = BrowserFragment()
-    private val archiveFragment = ArchiveFragment().apply {
-        onItemClick = { page ->
-            browserFragment.loadArchivedPage(page.html, page.url)
-            binding.viewPager.currentItem = 0
-        }
-    }
-    private val memoryFragment = MemoryWeaveFragment().apply {
-        onPageClick = { url ->
-            browserFragment.navigateTo(url)
-            binding.viewPager.currentItem = 0
-        }
-    }
-    private val webMcpFragment = WebMcpActionsFragment().apply {
-        browser = browserFragment
-        onShowBrowser = { binding.viewPager.currentItem = 0 }
-    }
+
+    // Never hold fragment instances across recreation: FragmentManager restores
+    // the previous instances after rotation, so every button would talk to a
+    // detached fragment. Instead fragments are captured + wired in onAttachFragment,
+    // which runs for both fresh and restored fragments.
+    private var browserFragment: BrowserFragment? = null
+    private var archiveFragment: ArchiveFragment? = null
+    private var memoryFragment: MemoryWeaveFragment? = null
+    private var webMcpFragment: WebMcpActionsFragment? = null
 
     private val tabTitles = listOf("Browser", "Archive", "Memory", "WebMCP")
 
@@ -40,11 +33,11 @@ class MainActivity : AppCompatActivity() {
 
         binding.viewPager.adapter = object : FragmentStateAdapter(this) {
             override fun getItemCount() = tabTitles.size
-            override fun createFragment(position: Int) = when (position) {
-                0 -> browserFragment
-                1 -> archiveFragment
-                2 -> memoryFragment
-                else -> webMcpFragment
+            override fun createFragment(position: Int): Fragment = when (position) {
+                0 -> BrowserFragment()
+                1 -> ArchiveFragment()
+                2 -> MemoryWeaveFragment()
+                else -> WebMcpActionsFragment()
             }
         }
         // Keep the browser WebView (and its WebMCP bridge) alive while on other tabs.
@@ -61,10 +54,38 @@ class MainActivity : AppCompatActivity() {
         binding.btnGo.setOnClickListener { goToUrl() }
         binding.btnArchive.setOnClickListener {
             binding.viewPager.currentItem = 0
-            browserFragment.archiveCurrentPage()
+            browserFragment?.archiveCurrentPage()
         }
         binding.btnRecover.setOnClickListener {
             binding.viewPager.currentItem = 1
+        }
+    }
+
+    override fun onAttachFragment(fragment: Fragment) {
+        super.onAttachFragment(fragment)
+        when (fragment) {
+            is BrowserFragment -> browserFragment = fragment
+            is ArchiveFragment -> archiveFragment = fragment
+            is MemoryWeaveFragment -> memoryFragment = fragment
+            is WebMcpActionsFragment -> webMcpFragment = fragment
+        }
+        wireFragments()
+    }
+
+    /** Idempotent: safe to call after every attach, in any order. */
+    private fun wireFragments() {
+        val browser = browserFragment ?: return
+        archiveFragment?.onItemClick = { page ->
+            browser.loadArchivedPage(page.html, page.url)
+            binding.viewPager.currentItem = 0
+        }
+        memoryFragment?.onPageClick = { url ->
+            browser.navigateTo(url)
+            binding.viewPager.currentItem = 0
+        }
+        webMcpFragment?.let {
+            it.browser = browser
+            it.onShowBrowser = { binding.viewPager.currentItem = 0 }
         }
     }
 
@@ -72,6 +93,6 @@ class MainActivity : AppCompatActivity() {
         val raw = binding.urlBar.text?.toString()?.trim().orEmpty()
         if (raw.isEmpty()) return
         binding.viewPager.currentItem = 0
-        browserFragment.navigateTo(raw)
+        browserFragment?.navigateTo(raw)
     }
 }
