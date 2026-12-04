@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">AI Dream Communicator</string>
+    <string name="tab_browser">Browser</string>
+    <string name="tab_archive">Archive</string>
+    <string name="tab_memory">Memory Weave</string>
+    <string name="tab_pikit">PiKit</string>
+    <string name="tab_funkit">FunKit</string>
+    <string name="action_archive">Archive</string>
+    <string name="action_capture_selection">Capture Selection</string>
+    <string name="action_recover">Recover</string>
+    <string name="action_capsule">Copy Capsule</string>
+    <string name="hint_url">https://example.com</string>
+    <string name="content_desc_browser">Browser view</string>
+</resources>

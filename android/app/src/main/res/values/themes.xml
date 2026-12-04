@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.AIDreamCommunicator" parent="Theme.Material3.DayNight">
+        <item name="colorPrimary">#3F51B5</item>
+        <item name="colorPrimaryVariant">#303F9F</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+    </style>
+</resources>
