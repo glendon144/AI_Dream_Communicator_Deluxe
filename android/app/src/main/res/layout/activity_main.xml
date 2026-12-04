@@ -47,6 +47,14 @@
                 android:layout_height="wrap_content"
                 android:text="Go"
                 android:layout_marginStart="8dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnArchive"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/action_archive"
+                android:layout_marginStart="8dp"
+                style="@style/Widget.Material3.Button.TonalButton" />
         </LinearLayout>
     </com.google.android.material.appbar.AppBarLayout>
 

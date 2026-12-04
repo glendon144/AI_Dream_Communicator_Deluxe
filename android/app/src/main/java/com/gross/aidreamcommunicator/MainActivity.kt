@@ -43,6 +43,10 @@ class MainActivity : AppCompatActivity() {
             true
         }
         binding.btnGo.setOnClickListener { goToUrl() }
+        binding.btnArchive.setOnClickListener {
+            binding.viewPager.currentItem = 0
+            browserFragment.archiveCurrentPage()
+        }
     }
 
     private fun goToUrl() {
