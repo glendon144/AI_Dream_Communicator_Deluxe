@@ -1,9 +1,11 @@
 package com.gross.aidreamcommunicator
 
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import androidx.viewpager2.adapter.FragmentStateAdapter
+import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.tabs.TabLayoutMediator
 import com.gross.aidreamcommunicator.databinding.ActivityMainBinding
 import com.gross.aidreamcommunicator.ui.ArchiveFragment
@@ -59,6 +61,32 @@ class MainActivity : AppCompatActivity() {
         binding.btnRecover.setOnClickListener {
             binding.viewPager.currentItem = 1
         }
+
+        applyLandscapeCollapse()
+    }
+
+    /**
+     * In landscape the header (toolbar + tabs + URL + buttons) eats most of
+     * the screen, so it collapses on upward scroll and re-expands on downward
+     * scroll (scroll|enterAlways|snap on every AppBar child, none pinned).
+     * In portrait the header stays fixed.
+     */
+    private fun applyLandscapeCollapse() {
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val flags = if (landscape) {
+            AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
+                AppBarLayout.LayoutParams.SCROLL_FLAG_ENTER_ALWAYS or
+                AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP
+        } else 0
+        for (i in 0 until binding.appBar.childCount) {
+            val child = binding.appBar.getChildAt(i)
+            val lp = child.layoutParams as AppBarLayout.LayoutParams
+            if (lp.scrollFlags != flags) {
+                lp.scrollFlags = flags
+                child.layoutParams = lp
+            }
+        }
+        if (!landscape) binding.appBar.setExpanded(true, false)
     }
 
     override fun onAttachFragment(fragment: Fragment) {
