@@ -7,9 +7,8 @@ import com.google.android.material.tabs.TabLayoutMediator
 import com.gross.aidreamcommunicator.databinding.ActivityMainBinding
 import com.gross.aidreamcommunicator.ui.ArchiveFragment
 import com.gross.aidreamcommunicator.ui.BrowserFragment
-import com.gross.aidreamcommunicator.ui.FunKitFragment
 import com.gross.aidreamcommunicator.ui.MemoryWeaveFragment
-import com.gross.aidreamcommunicator.ui.PiKitFragment
+import com.gross.aidreamcommunicator.ui.WebMcpActionsFragment
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
@@ -26,8 +25,12 @@ class MainActivity : AppCompatActivity() {
             binding.viewPager.currentItem = 0
         }
     }
+    private val webMcpFragment = WebMcpActionsFragment().apply {
+        browser = browserFragment
+        onShowBrowser = { binding.viewPager.currentItem = 0 }
+    }
 
-    private val tabTitles = listOf("Browser", "Archive", "Memory", "PiKit", "FunKit")
+    private val tabTitles = listOf("Browser", "Archive", "Memory", "WebMCP")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,10 +44,11 @@ class MainActivity : AppCompatActivity() {
                 0 -> browserFragment
                 1 -> archiveFragment
                 2 -> memoryFragment
-                3 -> PiKitFragment()
-                else -> FunKitFragment()
+                else -> webMcpFragment
             }
         }
+        // Keep the browser WebView (and its WebMCP bridge) alive while on other tabs.
+        binding.viewPager.offscreenPageLimit = 3
 
         TabLayoutMediator(binding.tabLayout, binding.viewPager) { tab, pos ->
             tab.text = tabTitles[pos]

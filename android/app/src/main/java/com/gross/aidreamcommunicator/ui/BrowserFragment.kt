@@ -16,6 +16,7 @@ import com.gross.aidreamcommunicator.data.DatabaseProvider
 import com.gross.aidreamcommunicator.data.HistoryEntry
 import com.gross.aidreamcommunicator.databinding.FragmentBrowserBinding
 import com.gross.aidreamcommunicator.network.NavigatorRpc
+import com.gross.aidreamcommunicator.webmcp.WebMcpBridge
 import kotlinx.coroutines.launch
 
 class BrowserFragment : Fragment() {
@@ -23,6 +24,11 @@ class BrowserFragment : Fragment() {
     private val binding get() = _binding!!
     private var pendingUrl: String? = null
     private var lastLoadWasArchived = false
+    private var webMcpBridge: WebMcpBridge? = null
+    private var afterLiveLoad: (() -> Unit)? = null
+
+    fun isViewReady(): Boolean = _binding != null
+    fun currentWebUrl(): String? = _binding?.webView?.url
 
     /** Public entry for MainActivity URL bar. Safe to call before view exists. */
     fun navigateTo(rawUrl: String) {
@@ -71,10 +77,16 @@ class BrowserFragment : Fragment() {
                     } catch (e: Exception) { true }
                 }
 
+                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    webMcpBridge?.onPageStarted()
+                }
+
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
                     if (lastLoadWasArchived) return
                     if (!url.startsWith("http://") && !url.startsWith("https://")) return
+                    afterLiveLoad?.let { cb -> afterLiveLoad = null; cb() }
                     val title = view.title ?: url
                     lifecycleScope.launch {
                         try {
@@ -85,10 +97,11 @@ class BrowserFragment : Fragment() {
                     }
                 }
             }
+            // Native half of the WebMCP page bridge (port of ai_navigator_android).
+            // Attached before the first load so document-start injection applies.
+            webMcpBridge = WebMcpBridge(requireContext(), this)
             loadUrl(pendingUrl ?: "https://example.com")
             pendingUrl = null
-            // Bridge for WebMCP: mirrors qt_panes.py _run_webmcp_js
-            addJavascriptInterface(WebMcpBridge(), "AndroidWebMcp")
         }
         binding.fabArchive.setOnClickListener { archiveCurrentPage() }
         return binding.root
@@ -125,10 +138,51 @@ class BrowserFragment : Fragment() {
         }
     }
 
-    override fun onDestroyView() { super.onDestroyView(); _binding = null }
+    override fun onDestroyView() {
+        webMcpBridge?.dispose()
+        webMcpBridge = null
+        afterLiveLoad = null
+        super.onDestroyView()
+        _binding = null
+    }
 
-    class WebMcpBridge {
-        @android.webkit.JavascriptInterface
-        fun postAction(json: String): String = "{\"status\":\"ok\"}"
+    // ---- WebMCP hooks (used by WebMcpActionsFragment via MainActivity) ----
+
+    fun webMcpScan(cb: WebMcpBridge.JsonCallback) {
+        webMcpBridge?.scan(cb)
+    }
+
+    fun webMcpRunDom(payload: org.json.JSONObject, cb: WebMcpBridge.JsonCallback) {
+        webMcpBridge?.runDom(payload, cb)
+    }
+
+    fun webMcpInvokeTool(name: String, args: org.json.JSONObject, cb: WebMcpBridge.JsonCallback) {
+        webMcpBridge?.invokeTool(name, args, cb)
+    }
+
+    fun webMcpInvokeForm(
+        formIndex: Int, toolName: String, args: org.json.JSONObject, submit: Boolean,
+        cb: WebMcpBridge.JsonCallback
+    ) {
+        webMcpBridge?.invokeForm(formIndex, toolName, args, submit, cb)
+    }
+
+    /** Navigate to [url], then run [onLoaded] once the live page finishes. */
+    fun navigateThen(url: String, onLoaded: () -> Unit) {
+        try {
+            NavigatorRpc.validateFetchUrl(url)
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(requireContext(), "Blocked: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        afterLiveLoad = onLoaded
+        val wv = _binding?.webView
+        lastLoadWasArchived = false
+        if (wv != null) {
+            wv.settings.javaScriptEnabled = true
+            wv.loadUrl(url)
+        } else {
+            pendingUrl = url
+        }
     }
 }

@@ -6,8 +6,8 @@ Native Kotlin + WebView port of `ai_dream_communicator_deluxe` (Full suite, Room
 
 | Desktop | Android |
 |---|---|
-| `ai_navigator.py` (PySide6 QtWebEngine 6-pane) | `MainActivity` + `ViewPager2` + 5 fragments (`BrowserFragment`, `ArchiveFragment`, `MemoryWeaveFragment`, `PiKitFragment`, `FunKitFragment`) + `WebView` |
-| `ai_navigator/qt_panes.py` KitPaneBase/PiKitPane/FunKitPane | `PiKitFragment` / `FunKitFragment` (RecyclerView + ViewModel) |
+| `ai_navigator.py` (PySide6 QtWebEngine 6-pane) | `MainActivity` + `ViewPager2` + 4 fragments (`BrowserFragment`, `ArchiveFragment`, `MemoryWeaveFragment`, `WebMcpActionsFragment`) + `WebView` |
+| `ai_navigator.py` WebMCPActionsPane + `webmcp_relay/` | `webmcp/` engine ported from ai_navigator_android (ActionPolicy/JsCalls/WebAction/ParamValidator/PayloadBuilder/UrlInput/WebMcpBridge/ManifestFetcher + `webmcp_bridge.js`) with a fragment UI |
 | `ai_navigator/navigator_rpc.py` Flask POST /rpc | `NavigatorRepository` (Room + OkHttp) — same JSON-RPC methods, SSRF fix ported |
 | `storage/search_time_machine.db` + `memory.db` | `AppDatabase` (Room) — entities `ArchivePage`, `Weave`, `DreamCapture` |
 | `capture_store.py` atomic `mkstemp+replace` | `CaptureManager` (Room + atomic file via `ContentResolver`) |
@@ -32,8 +32,9 @@ android/
           BrowserFragment.kt
           ArchiveFragment.kt
           MemoryWeaveFragment.kt
-          PiKitFragment.kt
-          FunKitFragment.kt
+          WebMcpActionsFragment.kt
+        webmcp/  // ported from ai_navigator_android (Java)
+          WebMcpBridge.java, ManifestFetcher.java, core/*.java
         data/
           AppDatabase.kt
           ArchivePage.kt  // ports document_store + archive_pages
