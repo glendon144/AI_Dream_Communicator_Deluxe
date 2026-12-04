@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A general-purpose browser has to be able to open http:// sites (e.g. WebMCP
+  manifest homepages such as http://jazz.clonesvr.com), so cleartext is
+  permitted. Only the system trust store is used: user-installed CAs are
+  not trusted, and certificate errors are never bypassed in code.
+  Ported from ai_navigator_android.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
