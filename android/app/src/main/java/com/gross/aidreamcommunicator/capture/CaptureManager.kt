@@ -5,13 +5,10 @@ import com.gross.aidreamcommunicator.data.AppDatabase
 import com.gross.aidreamcommunicator.data.ArchivePage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.Instant
+import com.gross.aidreamcommunicator.Library
 
-/**
- * Port of capture_store.py: atomic capture + handoff.
- * Uses Room (replaces SQLite) and atomic file via Context.filesDir.
- */
+/** Archive first. An interrupted PiKit handoff can be retried by archive ID. */
 class CaptureManager(private val context: Context, private val db: AppDatabase) {
     suspend fun saveCapture(url: String, title: String, html: String, captureType: String = "page"): Long = withContext(Dispatchers.IO) {
         val page = ArchivePage(
@@ -23,11 +20,6 @@ class CaptureManager(private val context: Context, private val db: AppDatabase) 
     }
 
     suspend fun queuePikitHandoff(captureId: Long) = withContext(Dispatchers.IO) {
-        // Atomic write: create temp then rename - mirrors queue_pikit_handoff mkstemp+replace
-        val dir = context.getDir("pikit_handoff", Context.MODE_PRIVATE)
-        val tmp = File.createTempFile("dream-capture-", ".json.tmp", dir)
-        tmp.writeText("""{"version":1,"kind":"dream_capture","id":$captureId}""")
-        val dest = java.io.File(dir, "dream-capture-$captureId-${android.os.Process.myPid()}.json")
-        tmp.renameTo(dest)
+        Library.get(context).capture(requireNotNull(db.archiveDao().get(captureId)))
     }
 }

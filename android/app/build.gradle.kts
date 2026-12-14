@@ -12,12 +12,13 @@ android {
         applicationId = "com.gross.aidreamcommunicator"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.0"
+        versionCode = 4
+        versionName = "1.1-beta2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug { applicationIdSuffix = ".beta2" }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -60,10 +61,11 @@ dependencies {
     implementation("com.google.android.material:material:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // android.jar ships org.json as throwing stubs; unit tests need a real one.
     testImplementation("org.json:json:20231013")
     testImplementation("androidx.room:room-testing:2.6.1")
     androidTestImplementation("androidx.test:core:1.5.0")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
+    androidTestImplementation("androidx.test:runner:1.5.2")
 }

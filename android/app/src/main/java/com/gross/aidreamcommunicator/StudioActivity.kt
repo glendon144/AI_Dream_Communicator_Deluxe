@@ -1,0 +1,430 @@
+package com.gross.aidreamcommunicator
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.gross.aidreamcommunicator.data.DatabaseProvider
+import kotlinx.coroutines.*
+import java.io.File
+
+class StudioActivity: AppCompatActivity() {
+    private val db by lazy { Library.get(this) }
+    private val prefs by lazy { getSharedPreferences("studio", MODE_PRIVATE) }
+    private val column by lazy { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
+    private val heading by lazy { field("Document title") }
+    private val body by lazy { EditText(this).apply {
+        hint = "Write, paste or import a document"
+        gravity = Gravity.TOP
+        textSize = 17f
+        setHorizontallyScrolling(false)
+        isSaveEnabled = false
+    } }
+    private val prompt by lazy { field("Question or $ HELP") }
+    private val status by lazy { TextView(this) }
+    private var doc = Doc()
+    private var speech: TextToSpeech? = null
+    private var ready = false
+    private var busy = false
+    private var secret = ""
+    private var mode = "PiKit"
+    private var profile = "Local"
+    private fun field(label: String) = EditText(this).apply { hint = label; setSingleLine() }
+    private fun note(s: String) = Toast.makeText(this,s,Toast.LENGTH_LONG).show()
+    private fun removeDocument() {
+        val id = doc.id
+        require(!busy) { "Wait for the pending reply" }
+        require(id != 0L) { "No saved document selected" }
+        dialog("Delete document #$id?").setMessage("This removes the text and saved voice from this device. Replies, exported files and archive snapshots are kept.")
+            .setPositiveButton("Delete"){ _,_ ->
+                db.remove(id)
+                audioFile(id).delete()
+                show(Doc())
+                prompt.text.clear()
+            }.show()
+    }
+    private fun dialog(title: String) = AlertDialog.Builder(this).setTitle(title).setNegativeButton("Cancel",null)
+    private fun scroll(view: View) = ScrollView(this).apply { addView(view) }
+    private fun group(vararg views: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        views.forEach { addView(it) }
+    }
+    private fun button(label: String, action: () -> Unit) = Button(this).apply {
+        text = label
+        isAllCaps = false
+        setOnClickListener { runCatching(action).onFailure { note(it.message ?: "Action failed") } }
+    }
+    private fun row(vararg views: View) = HorizontalScrollView(this).apply {
+        addView(LinearLayout(context).apply { views.forEach { addView(it) } })
+    }
+    private fun current() = doc.copy(title=heading.text.toString(),body=body.text.toString())
+    private fun show(value: Doc) {
+        doc = value
+        heading.setText(value.title)
+        body.setText(value.body)
+        prefs.edit().putLong("last",value.id).apply()
+        update()
+    }
+    // Status also identifies the parent of the open response.
+    private fun update() {
+        status.text = "  $mode   ·   "+(if(doc.id==0L) "New document" else "#"+doc.id)+
+            (if(doc.parent>0) "   ↳ #"+doc.parent else "")+"   ·   $profile"+if(busy) "   ·   Asking…" else ""
+    }
+    private fun save() {
+        val value = current()
+        if (value == doc) return
+        doc = value.copy(id=db.save(value))
+        prefs.edit().putLong("last",doc.id).apply()
+        update()
+    }
+    private fun open(id: Long) { save(); show(db.read(id)) }
+    private fun selected(): String {
+        val (start,end) = listOf(body.selectionStart,body.selectionEnd).sorted()
+        return if(start>=0 && end>start) body.text.substring(start,end) else body.text.toString()
+    }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        mode = state?.getString("mode") ?: intent.getStringExtra("mode") ?: "PiKit"
+        profile = prefs.getString("profile","Local")!!
+        column.setPadding(18,12,18,12)
+        setContentView(column)
+        val pi = row(button("Outline"){ tree() },button("To OPML"){ convert() },
+            button("Import"){ importFile.launch(arrayOf("*/*")) },button("Export"){ export() },
+            button("Dream"){ dream() },button("Archive"){ archive() })
+        val funkit = row(button("Provider"){ providers() },button("Speak"){ speak() },
+            button("Stop"){ speech?.stop(); player?.pause() },button("Save voice"){ speak(true) },
+            button("Play"){ play() },button("WAV"){ exportVoice() },button("Memory"){ memory() },button("Parent"){ if(doc.parent>0) open(doc.parent) else note("No parent") },
+            button("Replies"){ listDocs(parent=doc.id.takeIf { it>0 } ?: error("Save first")) })
+        fun switch(to: String) {
+            mode = to
+            pi.visibility = if(mode=="PiKit") View.VISIBLE else View.GONE
+            funkit.visibility = if(mode=="FunKit") View.VISIBLE else View.GONE
+            update()
+        }
+        column.addView(row(button("PiKit"){ switch("PiKit") },button("FunKit"){ switch("FunKit") },
+            button("Docs"){ listDocs() },button("New"){ save(); show(Doc()) },button("Save"){ save(); require(doc.id>0) { "Write something first" }; note("Saved #"+doc.id) },button("Delete"){ removeDocument() }))
+        column.addView(status)
+        column.addView(pi)
+        column.addView(funkit)
+        column.addView(heading)
+        column.addView(body,LinearLayout.LayoutParams(-1,0,1f))
+        column.addView(LinearLayout(this).apply {
+            addView(prompt,LinearLayout.LayoutParams(0,-2,1f))
+            addView(button("Ask / Run"){ command() })
+        })
+        switch(mode)
+        val id = state?.getLong("id") ?: intent.getLongExtra("id",prefs.getLong("last",0))
+        if(id>0) show(db.read(id))
+        prompt.setText(state?.getString("prompt").orEmpty())
+        speech = TextToSpeech(this) { ready = it==TextToSpeech.SUCCESS }
+    }
+    override fun onPause() {
+        runCatching { save() }.onFailure { note("Save failed: "+it.message) }
+        super.onPause()
+    }
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putLong("id",doc.id)
+        out.putString("mode",mode)
+        out.putString("prompt",prompt.text.toString())
+    }
+    override fun onDestroy() { player?.release(); speech?.shutdown(); super.onDestroy() }
+
+    private fun listDocs(query: String="",parent: Long?=null) {
+        save()
+        val entries = db.list(query,parent)
+        val search = field("Title or full text").apply { setText(query) }
+        dialog(if(parent==null) "Documents" else "Replies").setView(search)
+            .setPositiveButton("Search"){ _,_ -> listDocs(search.text.toString()) }
+            .setItems(entries.map { "#"+it.first+"   "+it.second }.toTypedArray()){ _,i -> open(entries[i].first) }.show()
+    }
+    private fun archive() {
+        save()
+        lifecycleScope.launch {
+            runCatching {
+                val pages = DatabaseProvider.get(this@StudioActivity).archiveDao().list(30)
+                if(pages.isEmpty()) note("No archived pages")
+                else dialog("Recent captures").setItems(pages.map { it.title }.toTypedArray()){ _,i ->
+                    lifecycleScope.launch {
+                        runCatching { open(withContext(Dispatchers.IO) { db.capture(pages[i]) }) }
+                            .onFailure { note("Could not open capture") }
+                    }
+                }.show()
+            }.onFailure { note("Could not read archive") }
+        }
+    }
+    private val importFile = registerForActivityResult(OpenDocument()) { uri ->
+        if(uri!=null) lifecycleScope.launch {
+            runCatching {
+                val text = withContext(Dispatchers.IO) {
+                    requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use {
+                        val buffer = CharArray(900001)
+                        var n = 0
+                        while(n<buffer.size) {
+                            val count = it.read(buffer,n,buffer.size-n)
+                            if(count<0) break
+                            n+=count
+                        }
+                        String(buffer,0,n).also { s -> require(!s.contains('\u0000') && s.toByteArray().size<=900000) }
+                    }
+                }
+                save()
+                show(Doc(title=uri.lastPathSegment?.substringAfterLast('/') ?: "Import",body=text))
+                save()
+            }.onFailure { note("Choose UTF-8 text or OPML up to 900 KB") }
+        }
+    }
+    private val exportFile = registerForActivityResult(CreateDocument("text/plain")) { uri ->
+        if(uri!=null) runCatching { requireNotNull(contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(doc.body) } }
+            .onFailure { note("Export failed") }
+    }
+    private fun export() {
+        save()
+        exportFile.launch(doc.title.substringBeforeLast('.')+if(doc.body.contains("<opml")) ".opml" else ".txt")
+    }
+    private fun dream() {
+        val text = selected()
+        require(text.isNotBlank()) { "Select or enter text first" }
+        save()
+        show(Doc(title="Dream · "+doc.title,body=Dream.capsule(doc.id,text),parent=doc.id))
+        save()
+    }
+    private fun convert() {
+        val entries = Outline.fromText(selected())
+        require(entries.isNotEmpty()) { "Add text first" }
+        save()
+        show(Doc(title=doc.title+" outline",body=Outline.write(doc.title,entries),parent=doc.id))
+        save()
+        tree()
+    }
+    private fun tree() {
+        val entries = Outline.parse(body.text.toString()).toMutableList()
+        val closed = mutableSetOf<Int>()
+        val list = ListView(this)
+        dialog("Outline · hold to edit").setView(list).show()
+        fun refresh() {
+            val visible = mutableListOf<Int>()
+            var hideBelow = Int.MAX_VALUE
+            entries.forEachIndexed { i,node ->
+                if(node.depth <= hideBelow) {
+                    visible.add(i)
+                    hideBelow = if(i in closed) node.depth else Int.MAX_VALUE
+                }
+            }
+            fun branch(i: Int) = (entries.getOrNull(i+1)?.depth ?: -1)>entries[i].depth
+            val labels = visible.map { i ->
+                "    ".repeat(entries[i].depth)+(if(!branch(i)) "• " else if(i in closed) "▸ " else "▾ ")+
+                    entries[i].title+if(entries[i].link!=null) " ↗" else ""
+            }
+            val position = list.firstVisiblePosition.coerceAtLeast(0)
+            list.adapter = ArrayAdapter(this,android.R.layout.simple_list_item_1,labels)
+            list.setSelection(position)
+            fun edit(i: Int) {
+                val node = entries[i]
+                val label = field("Node").apply { setText(node.title) }
+                val child = field("Optional child")
+                val builder = dialog("Edit node").setView(group(label,child)).setPositiveButton("Apply"){ _,_ ->
+                    entries[i] = node.copy(attrs=node.attrs+("text" to label.text.toString()))
+                    if(child.text.isNotBlank()) entries.add(i+1,Entry(node.depth+1,mapOf("text" to child.text.toString())))
+                    body.setText(Outline.write(heading.text.toString(),entries))
+                    closed.clear()
+                    refresh()
+                }
+                node.link?.let { link ->
+                    builder.setMessage(link)
+                    if(Uri.parse(link).scheme in listOf("https","http")) builder.setNeutralButton("Open link"){ _,_ ->
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(link))) }.onFailure { note("No browser") }
+                    }
+                }
+                builder.show()
+            }
+            list.setOnItemClickListener { _,_,p,_ ->
+                val i = visible[p]
+                if(branch(i)) { if(!closed.add(i)) closed.remove(i); refresh() } else edit(i)
+            }
+            list.setOnItemLongClickListener { _,_,p,_ -> edit(visible[p]); true }
+        }
+        refresh()
+    }
+
+    private fun memory() {
+        val input = EditText(this).apply {
+            hint = "What should the model remember?"
+            setText(prefs.getString("memory:$profile",""))
+        }
+        dialog("$profile instructions").setMessage("Included with each Ask for this profile. Clear to disable.")
+            .setView(scroll(input)).setPositiveButton("Save"){ _,_ ->
+                prefs.edit().putString("memory:$profile",input.text.toString().trim()).apply()
+            }.show()
+    }
+    private val exportAudio = registerForActivityResult(CreateDocument("audio/wav")) { uri ->
+        if(uri!=null) lifecycleScope.launch {
+            runCatching {
+                val file = audioFile(doc.id)
+                withContext(Dispatchers.IO) {
+                    requireNotNull(contentResolver.openOutputStream(uri)).use { out ->
+                        file.inputStream().use { it.copyTo(out) }
+                    }
+                }
+            }.onFailure { note("Audio export failed") }
+        }
+    }
+    private fun exportVoice() {
+        require(audioFile(doc.id).exists()) { "Save voice first" }
+        exportAudio.launch("FunKit-"+doc.id+".wav")
+    }
+
+    private fun providers(pending: (() -> Unit)? = null) {
+        val names = arrayOf("Local","Remote")
+        dialog("Provider").setItems(names){ _,i ->
+            val name = names[i]
+            val endpoint = field("Server, /v1 or chat completions URL").apply {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+                setText(prefs.getString(name+"url",""))
+            }
+            val model = field("Model ID").apply { setText(prefs.getString(name+"model","")) }
+            var reused = name==profile && secret.isNotEmpty()
+            val token = field("API key · session only").apply {
+                inputType = 129
+                isSaveEnabled = false
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                if(name==profile) setText(secret)
+            }
+            val error = TextView(this).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+            val help = if(i==0) "For Quinn use your Mac’s address, e.g. http://m6:8080. Loopback points to this phone. Leave the key blank for HTTP."
+                else "Use an HTTPS OpenAI-compatible server, e.g. https://inference.baseten.co/v1. Reenter your key after closing the editor."
+            val form = dialog(name).setMessage(help)
+                .setView(scroll(group(endpoint,model,token,error)))
+                .setPositiveButton(if(pending==null) "Use" else "Continue",null).show()
+            form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val provider = runCatching {
+                    Provider.configure(i==1,endpoint.text.toString(),model.text.toString(),token.text.toString())
+                }.getOrElse {
+                    error.text = it.message ?: "Check the provider settings."
+                    return@setOnClickListener
+                }
+                if (reused && provider.key==secret && provider.url!=prefs.getString(name+"url","")) {
+                    token.text.clear()
+                    reused=false
+                    error.text = "Server changed. Reenter the key for this server."
+                    return@setOnClickListener
+                }
+                profile=name
+                secret=provider.key
+                prefs.edit().putString("profile",name).putString(name+"url",provider.url)
+                    .putString(name+"model",provider.model).putBoolean(name+"needsKey",secret.isNotEmpty()).apply()
+                update()
+                form.dismiss()
+                if(pending==null) note("$name saved · "+provider.model)
+                else runCatching { pending() }.onFailure { note(it.message ?: "Could not resume Ask") }
+            }
+        }.show()
+    }
+    private fun command() {
+        val input = prompt.text.toString().trim()
+        val cmd = input.removePrefix("$").trim()
+        val arg = cmd.substringAfter(' ',"").trim()
+        if(!input.startsWith("$")) { ask(input); return }
+        when(cmd.substringBefore(' ').uppercase()) {
+            "LIST","SEARCH" -> listDocs(arg)
+            "OPEN" -> open(arg.toLong())
+            "NEW" -> { save(); show(Doc()); heading.setText(arg); save() }
+            "SAVE" -> save()
+            "ASK" -> ask(arg)
+            "SPEAK" -> speak()
+            "OPML" -> convert()
+            "DREAM" -> dream()
+            "TREE" -> tree()
+            "PROVIDER" -> providers()
+            else -> dialog("FunKit commands").setMessage("$ LIST [filter]\n$ OPEN id\n$ NEW title\n$ SAVE\n$ ASK question\n$ SPEAK\n$ OPML\n$ TREE\n$ DREAM\n$ PROVIDER").show()
+        }
+    }
+    private fun ask(question: String, context: String = selected()) {
+        require(!busy && question.isNotBlank()) { "Enter a question and wait for any pending reply" }
+        val address = prefs.getString(profile+"url","").orEmpty()
+        val model = prefs.getString(profile+"model","").orEmpty()
+        if(model.isBlank() || address.isBlank() || (prefs.getBoolean(profile+"needsKey",false) && secret.isBlank())) {
+            providers { ask(question,context) }
+            return
+        }
+        val provider = Provider.configure(profile=="Remote",address,model,secret)
+        val memory = prefs.getString("memory:$profile","").orEmpty()
+        val message = listOf(memory,question).filter { it.isNotBlank() }.joinToString("\n\n")
+        save()
+        val parent = doc.id
+        val warning = if(provider.url.startsWith("http:")) "\nUnencrypted HTTP. Use only on a trusted connection." else ""
+        dialog("Send to "+provider.model+"?").setMessage(provider.url+"\nQuestion and "+context.length+" characters of context. Profile instructions: "+memory.length+" characters."+warning)
+            .setPositiveButton("Send"){ _,_ ->
+                busy=true
+                update()
+                lifecycleScope.launch {
+                    try {
+                        val answer = withContext(Dispatchers.IO) { provider.ask(message,context) }
+                        val reply = Doc(title=question.take(80),body=answer,parent=parent)
+                        val id = db.save(reply)
+                        if(doc.id==parent && current()==doc) { open(id); prompt.text.clear() }
+                        else note("Saved response #"+id)
+                    } catch(e: CancellationException) {
+                        throw e
+                    } catch(e: Exception) {
+                        val reason = when(e) {
+                            is java.net.UnknownHostException -> "Server name not found. Check the address and network."
+                            is java.net.ConnectException -> "Could not connect. Check the host, port and server listener. 127.0.0.1 means this phone."
+                            is java.net.SocketTimeoutException -> "Server timed out. Check its status or select a shorter passage."
+                            is org.json.JSONException -> "Expected a chat completions response. Check the endpoint."
+                            else -> e.message ?: "Request failed."
+                        }
+                        if(!isFinishing && !isDestroyed) dialog("Ask failed").setMessage(reason)
+                            .setPositiveButton("Edit provider"){ _,_ -> providers { ask(question,context) } }.show()
+                    }
+                    finally { busy=false; update() }
+                }
+            }.show()
+    }
+
+    private var player: android.media.MediaPlayer? = null
+    private fun audioFile(id: Long) = File(filesDir,"speech-$id.wav")
+    private fun play() {
+        val file = audioFile(doc.id)
+        require(file.exists()) { "Save voice first" }
+        player?.release()
+        player = android.media.MediaPlayer().apply { setDataSource(file.path); prepare(); start() }
+    }
+    private fun speak(record: Boolean=false) {
+        check(ready) { "Speech engine unavailable" }
+        val text = selected()
+        require(text.isNotBlank()) { "Select or enter text" }
+        val tts = requireNotNull(speech)
+        val limit = TextToSpeech.getMaxSpeechInputLength()
+        if(!record) {
+            text.chunked(limit).forEachIndexed { i,chunk ->
+                check(tts.speak(chunk,if(i==0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,null,"read$i")==0)
+            }
+            return
+        }
+        require(text.length<=limit) { "Select up to $limit characters to save voice" }
+        save()
+        val file = audioFile(doc.id)
+        val temp = File.createTempFile("voice",".wav",cacheDir)
+        tts.setOnUtteranceProgressListener(object: UtteranceProgressListener() {
+            override fun onStart(id: String) = Unit
+            override fun onDone(id: String) {
+                if(id==temp.name) {
+                    val ok = temp.renameTo(file)
+                    runOnUiThread { note(if(ok) "Voice saved" else "Save failed") }
+                }
+            }
+            override fun onError(id: String) { temp.delete(); runOnUiThread { note("Speech failed") } }
+        })
+        check(tts.synthesizeToFile(text,null,temp,temp.name)==0)
+    }
+}

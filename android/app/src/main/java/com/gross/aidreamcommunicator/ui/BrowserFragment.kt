@@ -1,4 +1,5 @@
 package com.gross.aidreamcommunicator.ui
+import com.gross.aidreamcommunicator.*
 
 import android.annotation.SuppressLint
 import android.os.Bundle
@@ -30,6 +31,35 @@ class BrowserFragment : Fragment() {
 
     fun isViewReady(): Boolean = _binding != null
     fun currentWebUrl(): String? = _binding?.webView?.url
+    fun toStudio(map: Boolean) {
+        val web = _binding?.webView ?: return
+        val title = web.title.orEmpty()
+        val url = web.url.orEmpty()
+        val script = if (map) """Array.from(document.links).slice(0,500).map(a=>[(a.innerText||a.href).slice(0,250),a.href.slice(0,2048)])"""
+            else """(String(window.getSelection())||document.body.innerText).slice(0,180000)"""
+        web.evaluateJavascript(script) { json ->
+            val ctx = context ?: return@evaluateJavascript
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    val content = if (map) {
+                        val links = org.json.JSONArray(json)
+                        val entries = mutableListOf(Entry(0,mapOf("text" to title,"_href" to url)))
+                        repeat(links.length()) {
+                            val link = links.getJSONArray(it)
+                            entries += Entry(1,mapOf("text" to link.getString(0),"_href" to link.getString(1)))
+                        }
+                        Outline.write(title,entries)
+                    } else url+"\n\n"+(org.json.JSONTokener(json).nextValue() as String)
+                    val id = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        Library.get(ctx).save(Doc(title=title,body=content))
+                    }
+                    startActivity(android.content.Intent(ctx,StudioActivity::class.java).putExtra("id",id))
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(ctx,"Capture failed: "+e.message,1).show()
+                }
+            }
+        }
+    }
 
     /** Public entry for MainActivity URL bar. Safe to call before view exists. */
     fun navigateTo(rawUrl: String) {

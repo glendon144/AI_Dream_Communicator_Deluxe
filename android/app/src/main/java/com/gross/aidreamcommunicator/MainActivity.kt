@@ -27,12 +27,33 @@ class MainActivity : AppCompatActivity() {
 
     private val tabTitles = listOf("Browser", "Archive", "Memory", "WebMCP")
 
+    override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        for (mode in listOf("PiKit", "FunKit")) {
+            menu.add(mode).apply {
+                setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+                setOnMenuItemClickListener {
+                    startActivity(android.content.Intent(this@MainActivity, StudioActivity::class.java).putExtra("mode",mode))
+                    true
+                }
+            }
+        }
+        menu.add("Capture selection or page").setOnMenuItemClickListener {
+            browserFragment?.toStudio(false)
+            true
+        }
+        menu.add("Map page links in PiKit").setOnMenuItemClickListener {
+            browserFragment?.toStudio(true)
+            true
+        }
+
+        return true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
-
         binding.viewPager.adapter = object : FragmentStateAdapter(this) {
             override fun getItemCount() = tabTitles.size
             override fun createFragment(position: Int): Fragment = when (position) {
