@@ -22,11 +22,13 @@ android {
     productFlavors {
         create("quest") {
             dimension = "device"
+            resValue("string", "app_name", "AI Dream Deluxe B2")
             // Quest line: modern WebView, arm64-v8a (universal fallback retained for compatibility)
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
         create("go32") {
             dimension = "device"
+            resValue("string", "app_name", "Dream TV")
             versionNameSuffix = "-go32"
             // Go constraint §3.1 — armeabi-v7a only, no arm64
             ndk { abiFilters += "armeabi-v7a" }
