@@ -317,6 +317,13 @@ class StudioActivity: AppCompatActivity() {
 
     private fun takeScreenshot() {
         try {
+            // Ensure storage permission on Go API 25 (WRITE_EXTERNAL_STORAGE is dangerous since 23)
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                val perm = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                if (androidx.core.content.ContextCompat.checkSelfPermission(this, perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    androidx.core.app.ActivityCompat.requestPermissions(this, arrayOf(perm), 1001)
+                }
+            }
             val target = column
             if (target.width == 0 || target.height == 0) {
                 note("View not ready")
@@ -332,19 +339,27 @@ class StudioActivity: AppCompatActivity() {
             java.io.FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
             bitmap.recycle()
             var publicPath: String? = null
+            var publicOk = false
             try {
                 val pubDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
                 pubDir?.mkdirs()
-                if (pubDir != null && pubDir.canWrite()) {
+                if (pubDir != null) {
                     val pubFile = File(pubDir, file.name)
                     file.copyTo(pubFile, overwrite = true)
                     publicPath = pubFile.absolutePath
+                    publicOk = true
                     sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(pubFile)))
                 }
             } catch (_: Exception) { }
-            note("Photo saved to ${publicPath ?: file.absolutePath}")
+            val msg = if (publicOk) "Photo saved to Pictures/${file.name}\n\nFull path:\n${publicPath}\n\nAlso at:\n${file.absolutePath}"
+                      else "Photo saved to\n${file.absolutePath}\n\n(Public Pictures copy needs Storage permission — also found in Files → Android → data → com.gross.aidreamcommunicator.beta2 → Pictures)"
+            // Toast is easy to miss in VR (Oculus TV overlay is head-locked); also show a dialog
+            note(msg)
+            AlertDialog.Builder(this).setTitle("📷 Photo saved").setMessage(msg).setPositiveButton("OK", null).show()
         } catch (e: Exception) {
-            note("Photo failed: ${e.message}")
+            val msg = "Photo failed: ${e.message}"
+            note(msg)
+            AlertDialog.Builder(this).setTitle("Photo failed").setMessage(msg).setPositiveButton("OK", null).show()
         }
     }
 
