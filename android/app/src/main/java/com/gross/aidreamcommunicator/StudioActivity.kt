@@ -1,8 +1,11 @@
 package com.gross.aidreamcommunicator
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
@@ -122,7 +125,7 @@ class StudioActivity: AppCompatActivity() {
             update()
         }
         column.addView(row(button("PiKit"){ switch("PiKit") },button("FunKit"){ switch("FunKit") },
-            button("Docs"){ listDocs() },button("New"){ save(); show(Doc()) },button("Save"){ save(); require(doc.id>0) { "Write something first" }; note("Saved #"+doc.id) },button("Delete"){ removeDocument() }))
+            button("Docs"){ listDocs() },button("New"){ save(); show(Doc()) },button("Save"){ save(); require(doc.id>0) { "Write something first" }; note("Saved #"+doc.id) },button("Delete"){ removeDocument() },button("📷 Photo"){ takeScreenshot() }))
         column.addView(status)
         column.addView(pi)
         column.addView(funkit)
@@ -310,6 +313,39 @@ class StudioActivity: AppCompatActivity() {
     private fun exportVoice() {
         require(audioFile(doc.id).exists()) { "Save voice first" }
         exportAudio.launch("FunKit-"+doc.id+".wav")
+    }
+
+    private fun takeScreenshot() {
+        try {
+            val target = column
+            if (target.width == 0 || target.height == 0) {
+                note("View not ready")
+                return
+            }
+            val bitmap = Bitmap.createBitmap(target.width, target.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            target.draw(canvas)
+            val dir = getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: File(filesDir, "Pictures")
+            dir.mkdirs()
+            val base = if (doc.id != 0L) "doc-${doc.id}" else "doc-new"
+            val file = File(dir, "$base-${System.currentTimeMillis()}.png")
+            java.io.FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+            bitmap.recycle()
+            var publicPath: String? = null
+            try {
+                val pubDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+                pubDir?.mkdirs()
+                if (pubDir != null && pubDir.canWrite()) {
+                    val pubFile = File(pubDir, file.name)
+                    file.copyTo(pubFile, overwrite = true)
+                    publicPath = pubFile.absolutePath
+                    sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(pubFile)))
+                }
+            } catch (_: Exception) { }
+            note("Photo saved to ${publicPath ?: file.absolutePath}")
+        } catch (e: Exception) {
+            note("Photo failed: ${e.message}")
+        }
     }
 
     private fun providers(pending: (() -> Unit)? = null) {
