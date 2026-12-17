@@ -194,6 +194,24 @@ class StudioActivity: AppCompatActivity() {
             }.onFailure { note("Choose UTF-8 text or OPML up to 900 KB") }
         }
     }
+    private var pendingTokenEdit: EditText? = null
+    private val pickTokenFile = registerForActivityResult(OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }?.trim() ?: ""
+                // API keys are single line; take first non-empty line, strip whitespace/BOM
+                val key = raw.lines().firstOrNull { it.isNotBlank() }?.trim()?.replace("\uFEFF","") ?: raw.trim()
+                if (key.length > 8192) throw IllegalArgumentException("File too large for API key (${key.length} chars)")
+                pendingTokenEdit?.setText(key)
+                pendingTokenEdit?.setSelection(key.length)
+                note("Loaded key from file (${key.length} chars)")
+            } catch (e: Exception) {
+                note("Could not read file: ${e.message}")
+            }
+            pendingTokenEdit = null
+        }
+    }
+
     private val exportFile = registerForActivityResult(CreateDocument("text/plain")) { uri ->
         if(uri!=null) runCatching { requireNotNull(contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(doc.body) } }
             .onFailure { note("Export failed") }
@@ -312,11 +330,20 @@ class StudioActivity: AppCompatActivity() {
                 }
                 if(name==profile) setText(secret)
             }
+            val pickRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(token, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(button("Pick file") {
+                    pendingTokenEdit = token
+                    // text/* covers .txt, * /* as fallback for Go's file picker which may not filter
+                    pickTokenFile.launch(arrayOf("text/*", "*/*"))
+                }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * resources.displayMetrics.density).toInt() })
+            }
             val error = TextView(this).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
             val help = if(i==0) "For Quinn use your Mac’s address, e.g. http://m6:8080. Loopback points to this phone. Leave the key blank for HTTP."
                 else "Use an HTTPS OpenAI-compatible server, e.g. https://inference.baseten.co/v1. Reenter your key after closing the editor."
             val form = dialog(name).setMessage(help)
-                .setView(scroll(group(endpoint,model,token,error)))
+                .setView(scroll(group(endpoint,model,pickRow,error)))
                 .setPositiveButton(if(pending==null) "Use" else "Continue",null).show()
             form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val provider = runCatching {
