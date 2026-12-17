@@ -125,7 +125,7 @@ class StudioActivity: AppCompatActivity() {
             update()
         }
         column.addView(row(button("PiKit"){ switch("PiKit") },button("FunKit"){ switch("FunKit") },
-            button("Docs"){ listDocs() },button("New"){ save(); show(Doc()) },button("Save"){ save(); require(doc.id>0) { "Write something first" }; note("Saved #"+doc.id) },button("Delete"){ removeDocument() },button("📷 Photo"){ takeScreenshot() }))
+            button("Docs"){ listDocs() },button("New"){ save(); show(Doc()) },button("Save"){ save(); require(doc.id>0) { "Write something first" }; note("Saved #"+doc.id) },button("Delete"){ removeDocument() },button("📷 Photo"){ takeScreenshot() },button("↗ Share"){ shareDocument() }))
         column.addView(status)
         column.addView(pi)
         column.addView(funkit)
@@ -136,10 +136,70 @@ class StudioActivity: AppCompatActivity() {
             addView(button("Ask / Run"){ command() })
         })
         switch(mode)
+        // Handle incoming share (ACTION_SEND) — document sharing flow
+        handleShareIntent(intent)
         val id = state?.getLong("id") ?: intent.getLongExtra("id",prefs.getLong("last",0))
         if(id>0) show(db.read(id))
         prompt.setText(state?.getString("prompt").orEmpty())
         speech = TextToSpeech(this) { ready = it==TextToSpeech.SUCCESS }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+            ?: intent.getStringExtra(Intent.EXTRA_SUBJECT)
+            ?: intent.clipData?.getItemAt(0)?.text?.toString()
+        val title = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: text?.lines()?.firstOrNull()?.take(80) ?: "Shared"
+        var body = text ?: ""
+        // If sharing a file URI, read it
+        if (body.isEmpty()) {
+            val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: intent.clipData?.getItemAt(0)?.uri
+            if (uri != null) {
+                try {
+                    body = contentResolver.openInputStream(uri)?.bufferedReader()?.use { r ->
+                        val buf = CharArray(900001)
+                        var n = 0
+                        while (n < buf.size) {
+                            val c = r.read(buf, n, buf.size - n)
+                            if (c < 0) break
+                            n += c
+                        }
+                        String(buf, 0, n)
+                    } ?: ""
+                } catch (_: Exception) { }
+            }
+        }
+        if (body.isNotBlank()) {
+            show(Doc(title = title, body = body))
+            save()
+            note("Imported shared content (${body.length} chars)")
+        }
+    }
+
+    private fun shareDocument() {
+        val cur = current()
+        if (cur.body.isBlank() && cur.title.isBlank()) {
+            note("Nothing to share")
+            return
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, cur.title)
+            putExtra(Intent.EXTRA_TEXT, cur.body)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+        }
+        // Also allow sharing as file via chooser
+        try {
+            startActivity(Intent.createChooser(send, "Share document"))
+        } catch (e: Exception) {
+            note("No share target: ${e.message}")
+        }
     }
     override fun onPause() {
         runCatching { save() }.onFailure { note("Save failed: "+it.message) }
