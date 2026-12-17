@@ -91,12 +91,23 @@ class StudioActivity: AppCompatActivity() {
         return if(start>=0 && end>start) body.text.substring(start,end) else body.text.toString()
     }
 
+    private fun isPacific(): Boolean = android.os.Build.DEVICE == "pacific" || android.os.Build.MODEL == "Pacific"
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         mode = state?.getString("mode") ?: intent.getStringExtra("mode") ?: "PiKit"
         profile = prefs.getString("profile","Local")!!
-        column.setPadding(18,12,18,12)
+        if (isPacific()) column.setPadding(8,4,8,4) else column.setPadding(18,12,18,12)
         setContentView(column)
+        if (isPacific()) {
+            // Compact Ask button and fields for Go's small window
+            try {
+                heading.textSize = 14f
+                body.textSize = 14f
+                prompt.textSize = 14f
+                status.textSize = 12f
+            } catch (_: Throwable) {}
+        }
         val pi = row(button("Outline"){ tree() },button("To OPML"){ convert() },
             button("Import"){ importFile.launch(arrayOf("*/*")) },button("Export"){ export() },
             button("Dream"){ dream() },button("Archive"){ archive() })

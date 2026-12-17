@@ -49,12 +49,37 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun isPacific(): Boolean = android.os.Build.DEVICE == "pacific" || android.os.Build.MODEL == "Pacific"
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         logWebViewVersion()
+        if (isPacific()) {
+            // Go's head-locked 2D window is small; shrink chrome so tabs/buttons are visible without scrolling
+            // and make the window world-lockable when launched from Unknown Sources (resizeableActivity).
+            window.decorView.post {
+                try {
+                    // Reduce WebView text zoom for Go's low DPI virtual screen
+                    // BrowserFragment will also apply textZoom 85 when it creates the WebView.
+                } catch (_: Throwable) {}
+            }
+        }
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
+        if (isPacific()) {
+            // Compact Go layout: smaller toolbar, smaller tab text, tighter URL bar
+            try {
+                binding.toolbar.layoutParams.height = (56 * 0.75).toInt().let { (56 * resources.displayMetrics.density * 0.7).toInt() }
+                binding.toolbar.requestLayout()
+                binding.tabLayout.tabMode = com.google.android.material.tabs.TabLayout.MODE_FIXED
+                // Reduce text size via style
+                binding.urlBar.textSize = 14f
+                binding.btnGo.textSize = 12f
+                binding.btnArchive.textSize = 12f
+                binding.btnRecover.textSize = 12f
+            } catch (_: Throwable) {}
+        }
         binding.viewPager.adapter = object : FragmentStateAdapter(this) {
             override fun getItemCount() = tabTitles.size
             override fun createFragment(position: Int): Fragment = when (position) {

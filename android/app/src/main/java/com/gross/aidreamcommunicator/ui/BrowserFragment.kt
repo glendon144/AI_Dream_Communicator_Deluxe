@@ -91,12 +91,20 @@ class BrowserFragment : Fragment() {
         wv.loadDataWithBaseURL(baseUrl, clean, "text/html", "utf-8", null)
     }
 
+    private fun isPacific(): Boolean = android.os.Build.DEVICE == "pacific" || android.os.Build.MODEL == "Pacific"
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentBrowserBinding.inflate(inflater, container, false)
         binding.webView.apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            if (isPacific()) {
+                // Go's virtual screen is small; reduce zoom so pages fit without huge ASK FAB
+                settings.textZoom = 85
+                // FAB would be huge on Go's low DPI; shrink it
+                binding.fabArchive.customSize = (56 * 0.75 * resources.displayMetrics.density).toInt().let { (40 * resources.displayMetrics.density).toInt() }
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     // A tapped link leaves any recovered snapshot: this is a live load
