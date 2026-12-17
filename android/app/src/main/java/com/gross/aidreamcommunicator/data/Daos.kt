@@ -11,7 +11,14 @@ interface ArchiveDao {
     suspend fun list(limit: Int = 100, offset: Int = 0): List<ArchivePage>
 
     @Query("SELECT * FROM archive_pages WHERE title LIKE :q OR url LIKE :q OR snippet LIKE :q ORDER BY capturedAt DESC LIMIT :limit OFFSET :offset")
-    suspend fun search(q: String, limit: Int, offset: Int): List<ArchivePage>
+    suspend fun searchLike(q: String, limit: Int, offset: Int): List<ArchivePage>
+
+    // Room FTS search — mirrors desktop SQLite FTS when available; falls back to LIKE via search() wrapper
+    @Query("SELECT archive_pages.* FROM archive_pages JOIN archive_pages_fts ON archive_pages.id = archive_pages_fts.rowid WHERE archive_pages_fts MATCH :query ORDER BY capturedAt DESC LIMIT :limit OFFSET :offset")
+    suspend fun searchFts(query: String, limit: Int, offset: Int): List<ArchivePage>
+
+    @Query("SELECT * FROM archive_pages WHERE title LIKE :q OR url LIKE :q OR snippet LIKE :q ORDER BY capturedAt DESC LIMIT :limit OFFSET :offset")
+    suspend fun legacySearch(q: String, limit: Int, offset: Int): List<ArchivePage>
 
     @Query("SELECT * FROM archive_pages WHERE id = :id")
     suspend fun get(id: Long): ArchivePage?
@@ -21,6 +28,18 @@ interface ArchiveDao {
 
     @Query("SELECT * FROM archive_pages ORDER BY capturedAt DESC")
     fun observeAll(): Flow<List<ArchivePage>>
+
+    // Convenience: try FTS, fall back to LIKE on syntax error (e.g. special chars)
+    suspend fun search(q: String, limit: Int, offset: Int): List<ArchivePage> {
+        return try {
+            // FTS query: escape quotes, add wildcard
+            val ftsQ = q.trim().removeSurrounding("%").let { it.replace("\"", "\"\"") }
+            if (ftsQ.isBlank()) return legacySearch(q, limit, offset)
+            searchFts("\"$ftsQ\"*", limit, offset).ifEmpty { legacySearch(q, limit, offset) }
+        } catch (_: Exception) {
+            legacySearch(q, limit, offset)
+        }
+    }
 }
 
 @Dao

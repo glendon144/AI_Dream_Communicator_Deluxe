@@ -587,6 +587,16 @@
   // Execution
   // ---------------------------------------------------------------------
 
+  function tryNotifyNative(callId, entry) {
+    try {
+      var bridge = window.__aiNavBridge;
+      if (bridge && typeof bridge.postResult === 'function') {
+        var json = JSON.stringify(entry);
+        try { bridge.postResult(callId, json); } catch (e) { /* fallback to poll */ }
+      }
+    } catch (e2) { /* ignore */ }
+  }
+
   function settle(callId, ok, value) {
     var entry = { done: true, ok: !!ok };
     if (ok) {
@@ -603,6 +613,7 @@
       entry.error = str(value && value.message ? value.message : value) || 'unknown_error';
     }
     calls[callId] = entry;
+    tryNotifyNative(callId, entry);
   }
 
   function follow(callId, value) {

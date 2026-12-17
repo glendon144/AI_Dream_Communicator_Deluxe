@@ -3,6 +3,7 @@ package com.gross.aidreamcommunicator.webmcp;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
 import androidx.webkit.WebViewCompat;
@@ -24,9 +25,12 @@ import java.util.Map;
 /**
  * Native half of the WebMCP page bridge for one WebView.
  *
- * All traffic is native-to-page via {@link WebView#evaluateJavascript}; the
- * page is given no JavaScript interface object. Asynchronous tool results are
- * collected by polling.
+ * Primary traffic is native-to-page via {@link WebView#evaluateJavascript}.
+ * When the page's JS has access to window.__aiNavBridge (injected via
+ * addJavascriptInterface), asynchronous tool results are pushed immediately
+ * via that interface instead of polling. Mirrors the desktop
+ * qt_panes.py _run_webmcp_js polling approach with an addJavascriptInterface
+ * fast-path.
  */
 public final class WebMcpBridge {
     public interface JsonCallback {
@@ -53,6 +57,13 @@ public final class WebMcpBridge {
     public WebMcpBridge(Context context, WebView web) {
         this.web = web;
         loadScript(context);
+        // Fast-path JS interface: page JS calls window.__aiNavBridge.postResult(callId, json)
+        // to deliver results without polling. Safe to add repeatedly; WebView keeps one per name.
+        try {
+            web.addJavascriptInterface(new JsBridge(), "__aiNavBridge");
+        } catch (Throwable t) {
+            // addJavascriptInterface may be unavailable in tests
+        }
         // Preferred: run before any page script, so feature detection such as
         // `'modelContext' in navigator` sees the compatibility layer.
         try {
@@ -62,6 +73,41 @@ public final class WebMcpBridge {
             }
         } catch (Throwable t) {
             documentStart = false;
+        }
+    }
+
+    /**
+     * Javascript interface for the fast-path. Called from the page's JS world
+     * (webmcp_bridge.js tryNotifyNative). Named __aiNavBridge in JS.
+     * Mirrors desktop _run_webmcp_js bridge but pushes rather than polls.
+     */
+    public final class JsBridge {
+        @JavascriptInterface
+        public void postResult(String callId, String json) {
+            handler.post(() -> onNativeResult(callId, json));
+        }
+    }
+
+    /** Called on the main thread when JS pushes a result via the interface. */
+    void onNativeResult(String callId, String json) {
+        if (disposed) return;
+        Pending p = pending.get(callId);
+        if (p == null) return;
+        // Parse the entry JSON (same shape as poll returns: {done:true, ok, result/error})
+        JSONObject state = JsCalls.decodeObject(json);
+        if (state == null) {
+            // Try double-decoded (evaluateJavascript quoting)
+            Object v = JsCalls.decodeValue(json);
+            if (v instanceof String) state = JsCalls.decodeObject((String) v);
+        }
+        if (state == null) return;
+        // If the page already marked done, finish immediately; otherwise keep polling
+        // as fallback (but settle already set done=true, so we finish).
+        if (state.optBoolean("done", true)) {
+            state.remove("done");
+            finish(callId, state);
+        } else {
+            finish(callId, state);
         }
     }
 
