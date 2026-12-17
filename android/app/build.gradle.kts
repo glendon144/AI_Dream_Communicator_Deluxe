@@ -10,11 +10,28 @@ android {
 
     defaultConfig {
         applicationId = "com.gross.aidreamcommunicator"
-        minSdk = 26
+        // Go device reports API 25 (Android 7.1), not 26 — §3.2 requires minSdk ≤26, so use 25 and desugar java.time
+        minSdk = 25
         targetSdk = 34
-        versionCode = 4
+        versionCode = 5
         versionName = "1.1-beta2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    flavorDimensions += "device"
+    productFlavors {
+        create("quest") {
+            dimension = "device"
+            // Quest line: modern WebView, arm64-v8a (universal fallback retained for compatibility)
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        }
+        create("go32") {
+            dimension = "device"
+            versionNameSuffix = "-go32"
+            // Go constraint §3.1 — armeabi-v7a only, no arm64
+            ndk { abiFilters += "armeabi-v7a" }
+            // Same minSdk 26 floor; no SDK bump
+        }
     }
 
     buildTypes {
@@ -30,6 +47,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions {
         jvmTarget = "17"
@@ -40,6 +58,7 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")

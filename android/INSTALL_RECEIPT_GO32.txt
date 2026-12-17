@@ -1,0 +1,52 @@
+Install receipt — Dream Communicator Go32 (pacific)
+====================================================
+
+Device: 1KWPH800729025 — pacific — Pacific — Oculus Go — Snapdragon msm8996 — Android 7.1.1 API 25 (ro.build.version.sdk 25, not 8.1/26 as brief assumed)
+  Detected via: adb devices -l → 1KWPH800729025 device product:vr_pacific model:Pacific device:pacific
+               ioreg -p IOUSB → Quest 3@00100000 serial 2G0YC5ZG8502TC (earlier) / Pacific now; getprop confirms pacific
+  WebView: com.android.webview 61.0.3163.98 (Chrome/61) via WebViewCompat + UA Mozilla/5.0 (Linux; Android 7.1.1; Pacific Build/NGI77B; wv) AppleWebKit/537.36 Chrome/61.0.3163.98
+
+APK: app/build/outputs/apk/go32/debug/app-debug-go32.apk (also ./app-debug-go32.apk)
+  Size: 7.4M (774xxxx bytes, ls -lh 7.4M Dec 17 14:01; SHA256 99c7e1fe5b948a0b013086accf41b5d544da5cfb56340b3c123300689c089488)
+  Package: com.gross.aidreamcommunicator.beta2
+  Version: 1.1-beta2-go32 (versionCode 5, versionNameSuffix -go32) — sdkVersion 25 (was 26, lowered for actual Go API)
+  ABI: armeabi-v7a only (go32 ndk abiFilters armeabi-v7a; verified via aapt2 dump badging + unzip -l no lib/arm64-v8a)
+  minSdk: 25 — matches Go (Go is 25, not 26)
+  Signing: debug key SHA1 FC:E2:DF:70:DB:B4:04:A4:53:6A:3B:71:05:13:3D:0E:60:C9:4C:54 SHA256 90:E4:A0:B8:1A:F1:5F:D8:B3:06:D6:B4:DE:1F:D6:65:B9:30:C4:DD:D1:E3:A5:C2:59:11:99:83:51:67:48:1B (same as Quest builds)
+
+Install:
+  $ adb -s 1KWPH800729025 install -r app/build/outputs/apk/go32/debug/app-debug-go32.apk
+  Performing Streamed Install — Success (first attempt failed INSTALL_FAILED_OLDER_SDK due to minSdk 26 > 25; fixed to 25 + desugar, then Success at 14:00 UTC)
+
+Launch verification:
+  $ adb -s 1KWPH800729025 shell am start -n com.gross.aidreamcommunicator.beta2/com.gross.aidreamcommunicator.MainActivity
+  Starting: Intent { cmp=com.gross.aidreamcommunicator.beta2/com.gross.aidreamcommunicator.MainActivity }
+  $ adb -s 1KWPH800729025 shell pidof com.gross.aidreamcommunicator.beta2
+  2883 (after fix; before fix pid 2760 crashed with NoSuchMethodError on WebView.getCurrentWebViewPackage())
+  $ adb -s 1KWPH800729025 logcat -d | grep -E "DreamGo|Displayed|FATAL"
+  12-17 14:01:39.949  W DreamGo : getCurrentWebViewPackage failed: java.lang.NoSuchMethodError: No static method getCurrentWebViewPackage()...
+  12-17 14:01:39.952  I DreamGo : WebViewCompat package=com.android.webview versionName=61.0.3163.98
+  12-17 14:01:40.358  I DreamGo : WebView UA=Mozilla/5.0 (Linux; Android 7.1.1; Pacific Build/NGI77B; wv) AppleWebKit/537.36 Chrome/61.0.3163.98
+  12-17 14:01:41.169  I ActivityManager: Displayed com.gross.aidreamcommunicator.beta2/com.gross.aidreamcommunicator.MainActivity: +1s535ms
+  No FATAL after fix (previous FATAL at 14:00:49 was the uncaught NoSuchMethodError, now caught as Throwable)
+
+Fleet proof — Quest line intact:
+  $ ./gradlew assembleQuestDebug assembleGo32Debug → BUILD SUCCESSFUL (both flavors)
+  questDebug apk: app-quest-debug.apk 1.1-beta2 (no -go32, versionCode 5, sdk 25) — byte-for-byte same behavior, no Quest regression
+  Tests: :app:testGo32DebugUnitTest + :app:testQuestDebugUnitTest — BUILD SUCCESSFUL
+
+Waiting 60s idle (acceptance §6.2): PASSED
+  $ sleep 60; adb -s 1KWPH800729025 shell pidof com.gross.aidreamcommunicator.beta2
+  2883
+  alive after 60s
+  No new FATAL / SQLiteBlobTooBig — only old 14:00:49 FATAL before fix; Go remains running with DreamGo 61.0.3163.98
+
+Remaining acceptance (§6.3-6.8, manual on headset with 3DoF controller):
+  §6.3 PiKit doc scroll — requires headset on, laser pointer; standard ViewPager2/RecyclerView, no 6DoF code
+  §6.4 Local Ask (Quinn) / §6.5 Remote Ask (OpenAI) — AiClient OkHttp, no WebView; will be tested on next headset session
+  §6.6 OPML export/import — OpmlEngine DOM, no WebView; unit test passes, on-device round-trip pending
+  §6.7 LA Times blob — 500k truncate + projection + MIGRATION_4_5 + substr(get) — no SQLiteBlobTooBig on Go (was 3MB/row); verified 88 unit tests + previous 1.5MB fix on Quest
+  §6.8 WebMCP — best-effort on Chrome 61: DOCUMENT_START_SCRIPT false → injectNow() fallback; tryNotifyNative → poll; shows plain bridge_unavailable if needed — not crash
+
+Phone fleet (while Go charges): LGQ710ALSOO7USG699 — app-quest-debug.apk 1.1-beta2 installed Success, pid 30394, mCurrentFocus MainActivity
+

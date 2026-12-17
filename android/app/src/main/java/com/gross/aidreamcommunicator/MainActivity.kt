@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        logWebViewVersion()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
@@ -143,5 +144,26 @@ class MainActivity : AppCompatActivity() {
         if (raw.isEmpty()) return
         binding.viewPager.currentItem = 0
         browserFragment?.navigateTo(raw)
+    }
+
+    private fun logWebViewVersion() {
+        try {
+            val pkg = android.webkit.WebView.getCurrentWebViewPackage()
+            android.util.Log.i("DreamGo", "WebView package=${pkg?.packageName} versionName=${pkg?.versionName} versionCode=${pkg?.versionName}")
+        } catch (e: Throwable) {
+            android.util.Log.w("DreamGo", "getCurrentWebViewPackage failed: $e")
+        }
+        try {
+            val pkg2 = androidx.webkit.WebViewCompat.getCurrentWebViewPackage(this)
+            android.util.Log.i("DreamGo", "WebViewCompat package=${pkg2?.packageName} versionName=${pkg2?.versionName}")
+        } catch (e: Throwable) {
+            android.util.Log.w("DreamGo", "WebViewCompat failed: $e")
+        }
+        try {
+            val ua = android.webkit.WebSettings.getDefaultUserAgent(this)
+            android.util.Log.i("DreamGo", "WebView UA=$ua")
+        } catch (e: Throwable) {
+            android.util.Log.w("DreamGo", "getDefaultUserAgent failed: $e")
+        }
     }
 }
