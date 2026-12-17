@@ -2,6 +2,8 @@ package com.gross.aidreamcommunicator.data
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.gross.aidreamcommunicator.ai.AiMemory
 import com.gross.aidreamcommunicator.ai.AiMemoryDao
 import com.gross.aidreamcommunicator.dream.CandidateMemory
@@ -17,6 +19,14 @@ import com.gross.aidreamcommunicator.dream.SessionEventDao
 import com.gross.aidreamcommunicator.dream.TopicCluster
 import com.gross.aidreamcommunicator.dream.TopicClusterDao
 
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Truncate any existing large html/cleanHtml that would exceed CursorWindow (2MB).
+        // html+cleanHtml duplication for LA Times was 3MB per row → SQLiteBlobTooBig.
+        db.execSQL("UPDATE archive_pages SET html = substr(html,1,500000), cleanHtml = substr(cleanHtml,1,500000) WHERE length(html) > 500000 OR length(cleanHtml) > 500000")
+    }
+}
+
 @Database(
     entities = [
         ArchivePage::class, ArchivePageFts::class,
@@ -25,7 +35,7 @@ import com.gross.aidreamcommunicator.dream.TopicClusterDao
         SessionEvent::class, CandidateMemory::class, TopicCluster::class,
         OpenLoopEntity::class, SessionCapsule::class, PromotionLog::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

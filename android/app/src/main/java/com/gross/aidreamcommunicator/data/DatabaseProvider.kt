@@ -12,6 +12,12 @@ object DatabaseProvider {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "ai-dream.db"
-            ).fallbackToDestructiveMigration().build().also { instance = it }
+            ).addMigrations(MIGRATION_4_5).fallbackToDestructiveMigration().build().also { instance = it }
         }
+
+    /** For tests: in-memory DB with migration support, not used in production. */
+    fun getInMemory(context: Context): AppDatabase =
+        Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .addMigrations(MIGRATION_4_5)
+            .build()
 }
