@@ -307,7 +307,9 @@ class StudioActivity: AppCompatActivity() {
             val token = field("API key · session only").apply {
                 inputType = 129
                 isSaveEnabled = false
-                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                }
                 if(name==profile) setText(secret)
             }
             val error = TextView(this).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
