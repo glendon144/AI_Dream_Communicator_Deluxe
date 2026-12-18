@@ -81,6 +81,8 @@ class StudioActivity: AppCompatActivity() {
         doc = value
         heading.setText(value.title)
         body.setText(value.body)
+        lastSelection = null
+        lastSelectionRange = null
         prefs.edit().putLong("last",value.id).apply()
         update()
     }
@@ -97,9 +99,43 @@ class StudioActivity: AppCompatActivity() {
         update()
     }
     private fun open(id: Long) { save(); show(db.read(id)) }
+    // Preserve last non-empty selection so Ask/Illustrate don't send the whole doc when body loses focus to the prompt field.
+    // The body EditText clears its selection when prompt gets focus, which previously made selected() return the full body.
+    private var lastSelection: String? = null
+    private var lastSelectionRange: Pair<Int,Int>? = null
+    private fun rememberSelection() {
+        val s = body.selectionStart
+        val e = body.selectionEnd
+        if (s>=0 && e> s) {
+            val (a,b) = listOf(s,e).sorted()
+            lastSelection = body.text.substring(a,b)
+            lastSelectionRange = a to b
+        }
+    }
     private fun selected(): String {
-        val (start,end) = listOf(body.selectionStart,body.selectionEnd).sorted()
-        return if(start>=0 && end>start) body.text.substring(start,end) else body.text.toString()
+        val s = body.selectionStart
+        val e = body.selectionEnd
+        if (s>=0 && e> s) {
+            val (a,b) = listOf(s,e).sorted()
+            val cur = body.text.substring(a,b)
+            lastSelection = cur
+            lastSelectionRange = a to b
+            return cur
+        }
+        // Body lost focus to prompt — use cached selection if we have one and it still matches the current text
+        lastSelection?.let { cached ->
+            if (cached.isNotBlank() && body.text.toString().contains(cached)) return cached
+        }
+        return body.text.toString()
+    }
+    private fun selectedRange(): Pair<Int,Int>? {
+        val s = body.selectionStart
+        val e = body.selectionEnd
+        if (s>=0 && e> s) {
+            val (a,b) = listOf(s,e).sorted()
+            return a to b
+        }
+        return lastSelectionRange
     }
 
     private fun isPacific(): Boolean = android.os.Build.DEVICE == "pacific" || android.os.Build.MODEL == "Pacific"
@@ -146,10 +182,10 @@ class StudioActivity: AppCompatActivity() {
         // Clear row for heading — protects against paste floods without reopening the app
         column.addView(row(button("Clear title"){ heading.text.clear(); note("Title cleared") },
             button("Clear prompt"){ prompt.text.clear(); note("Prompt cleared") },
-            button("Clear body"){ body.text.clear(); note("Body cleared") },
+            button("Clear body"){ body.text.clear(); lastSelection=null; lastSelectionRange=null; note("Body cleared") },
             button("Clear all"){
                 dialog("Clear all fields?").setMessage("Erase title, body and prompt? This does not delete the saved document — just the on-screen fields.")
-                    .setPositiveButton("Clear"){ _,_ -> heading.text.clear(); body.text.clear(); prompt.text.clear(); note("Cleared") }
+                    .setPositiveButton("Clear"){ _,_ -> heading.text.clear(); body.text.clear(); prompt.text.clear(); lastSelection=null; lastSelectionRange=null; note("Cleared") }
                     .setNegativeButton("Cancel", null).show()
             }))
         column.addView(body,LinearLayout.LayoutParams(-1,0,1f))
@@ -159,6 +195,8 @@ class StudioActivity: AppCompatActivity() {
             addView(button("Illustrate"){ illustrate() })
         })
         switch(mode)
+        // Remember selection so Ask/Illustrate don't fall back to full doc when body loses focus to prompt
+        body.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) rememberSelection() }
         // Handle incoming share (ACTION_SEND) — document sharing flow
         handleShareIntent(intent)
         val id = state?.getLong("id") ?: intent.getLongExtra("id",prefs.getLong("last",0))
@@ -628,16 +666,17 @@ class StudioActivity: AppCompatActivity() {
         }
     }
     private fun illustrate() {
+        // Use cached selection so we don't send the whole doc when body lost focus to prompt
+        rememberSelection()
         val passage = selected()
         if (passage.isBlank()) {
             note("Highlight a passage to illustrate")
             return
         }
         val docId = doc.id
-        val start = body.selectionStart.coerceAtLeast(0)
-        val end = body.selectionEnd.coerceAtLeast(0).coerceAtMost(body.text.length)
-        val s = minOf(start, end)
-        val e = maxOf(start, end)
+        val range = selectedRange()
+        val s = range?.first ?: 0
+        val e = range?.second ?: passage.length
         // Prompt review — seeded with selection, user edits, Generate is spend confirmation (brief §2)
         val promptField = EditText(this).apply {
             setText(passage)
@@ -653,19 +692,27 @@ class StudioActivity: AppCompatActivity() {
             setText(currentImageModel)
         }
         val error = TextView(this).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        val clearPromptBtn = button("Clear prompt") { promptField.text.clear(); promptField.requestFocus() }
         val promptGroup = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(TextView(this@StudioActivity).apply { text = "Prompt (seeded from selection)"; textSize = 12f })
+            addView(TextView(this@StudioActivity).apply { text = "Prompt (seeded from ${passage.length} chars — only your selection, not the whole doc)"; textSize = 11f })
             addView(promptField)
+            addView(clearPromptBtn, LinearLayout.LayoutParams(-2,-2).apply { topMargin = (4 * resources.displayMetrics.density).toInt() })
+            addView(TextView(this@StudioActivity).apply {
+                text = "${passage.length} chars will be sent — Cancel backs out without charge"
+                textSize = 10f; setTextColor(0xFF666666.toInt())
+            })
         }
         val modelGroup = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@StudioActivity).apply { text = "Image model"; textSize = 12f })
             addView(modelField)
         }
-        val form = dialog("Illustrate").setMessage("Review the prompt — nothing is sent until you tap Generate. One tap, one image.")
+        val form = dialog("Illustrate").setTitle("Illustrate — ${passage.length} chars selected").setMessage("Review the prompt — nothing is sent until you tap Generate. Cancel or Back backs out without charge. One tap, one image.")
             .setView(scroll(group(promptGroup, modelGroup, error)))
-            .setPositiveButton("Generate", null).setNegativeButton("Cancel", null).show()
+            .setPositiveButton("Generate", null).setNegativeButton("Cancel", null).setNeutralButton("Clear", null).show()
+        // Neutral Clear clears the prompt without dismissing — lets you bail on junk without sending
+        form.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { promptField.text.clear() }
         form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val prompt = promptField.text.toString().trim()
             val imageModel = modelField.text.toString().trim()
