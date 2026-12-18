@@ -40,6 +40,14 @@ class StudioActivity: AppCompatActivity() {
     private var secret = ""
     private var mode = "PiKit"
     private var profile = "Local"
+    private lateinit var piRow: View
+    private lateinit var funkitRow: View
+    private fun switchMode(to: String) {
+        mode = to
+        if (::piRow.isInitialized) piRow.visibility = if (mode=="PiKit") View.VISIBLE else View.GONE
+        if (::funkitRow.isInitialized) funkitRow.visibility = if (mode=="FunKit") View.VISIBLE else View.GONE
+        update()
+    }
     private fun field(label: String) = EditText(this).apply { hint = label; setSingleLine() }
     private fun note(s: String) = Toast.makeText(this,s,Toast.LENGTH_LONG).show()
     private fun removeDocument() {
@@ -113,23 +121,37 @@ class StudioActivity: AppCompatActivity() {
         }
         val pi = row(button("Outline"){ tree() },button("To OPML"){ convert() },
             button("Import"){ importFile.launch(arrayOf("*/*")) },button("Export"){ export() },
-            button("Dream"){ dream() },button("Archive"){ archive() })
+            button("Dream"){ dream() },button("Archive"){ archive() }).also { piRow = it }
         val funkit = row(button("Provider"){ providers() },button("Speak"){ speak() },
             button("Stop"){ speech?.stop(); player?.pause() },button("Save voice"){ speak(true) },
             button("Play"){ play() },button("WAV"){ exportVoice() },button("Memory"){ memory() },button("Parent"){ if(doc.parent>0) open(doc.parent) else note("No parent") },
-            button("Replies"){ listDocs(parent=doc.id.takeIf { it>0 } ?: error("Save first")) })
-        fun switch(to: String) {
-            mode = to
-            pi.visibility = if(mode=="PiKit") View.VISIBLE else View.GONE
-            funkit.visibility = if(mode=="FunKit") View.VISIBLE else View.GONE
-            update()
+            button("Replies"){ listDocs(parent=doc.id.takeIf { it>0 } ?: error("Save first")) }).also { funkitRow = it }
+        fun switch(to: String) = switchMode(to)
+        // Top nav — Back is always visible so you can exit PiKit/FunKit without closing the app
+        val backBtn = button("← Back"){
+            when (mode) {
+                "FunKit" -> switch("PiKit")
+                "PiKit" -> listDocs() // Back from PiKit opens Docs so you can bail without reopening the app
+                else -> switch("PiKit")
+            }
         }
-        column.addView(row(button("PiKit"){ switch("PiKit") },button("FunKit"){ switch("FunKit") },
+        // Long-press Back always goes to Docs, short-press toggles FunKit→PiKit
+        backBtn.setOnLongClickListener { listDocs(); true }
+        column.addView(row(backBtn,button("PiKit"){ switch("PiKit") },button("FunKit"){ switch("FunKit") },
             button("Docs"){ listDocs() },button("New"){ save(); show(Doc()) },button("Save"){ save(); require(doc.id>0) { "Write something first" }; note("Saved #"+doc.id) },button("Delete"){ removeDocument() },button("📷 Photo"){ takeScreenshot() },button("↗ Share"){ shareDocument() }))
         column.addView(status)
         column.addView(pi)
         column.addView(funkit)
         column.addView(heading)
+        // Clear row for heading — protects against paste floods without reopening the app
+        column.addView(row(button("Clear title"){ heading.text.clear(); note("Title cleared") },
+            button("Clear prompt"){ prompt.text.clear(); note("Prompt cleared") },
+            button("Clear body"){ body.text.clear(); note("Body cleared") },
+            button("Clear all"){
+                dialog("Clear all fields?").setMessage("Erase title, body and prompt? This does not delete the saved document — just the on-screen fields.")
+                    .setPositiveButton("Clear"){ _,_ -> heading.text.clear(); body.text.clear(); prompt.text.clear(); note("Cleared") }
+                    .setNegativeButton("Cancel", null).show()
+            }))
         column.addView(body,LinearLayout.LayoutParams(-1,0,1f))
         column.addView(LinearLayout(this).apply {
             addView(prompt,LinearLayout.LayoutParams(0,-2,1f))
@@ -233,6 +255,15 @@ class StudioActivity: AppCompatActivity() {
             startActivity(Intent.createChooser(send, "Share document"))
         } catch (e: Exception) {
             note("No share target: ${e.message}")
+        }
+    }
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        when (mode) {
+            "FunKit" -> switchMode("PiKit")
+            "PiKit" -> runCatching { listDocs() }.onFailure { super.onBackPressed() }
+            else -> super.onBackPressed()
         }
     }
     override fun onPause() {
