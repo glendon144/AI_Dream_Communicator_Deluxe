@@ -517,11 +517,19 @@ class StudioActivity: AppCompatActivity() {
             }
             val autoRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                addView(button("Load /sdcard/Download/key.txt") {
+                addView(button("Load key.txt") {
                     try {
-                        val f = java.io.File("/sdcard/Download/key.txt")
-                        if (!f.exists()) {
-                            error.text = "No key at /sdcard/Download/key.txt — push with: adb push ~/openai.key /sdcard/Download/key.txt"
+                        val candidates = listOf(
+                            java.io.File(filesDir, "key.txt"),
+                            getExternalFilesDir(null)?.let { java.io.File(it, "key.txt") },
+                            java.io.File("/data/local/tmp/key.txt"),
+                            java.io.File("/sdcard/Download/key.txt"),
+                            java.io.File("/sdcard/Documents/key.txt"),
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)?.let { java.io.File(it, "key.txt") }
+                        ).filterNotNull()
+                        val f = candidates.firstOrNull { it.exists() && it.canRead() }
+                        if (f == null) {
+                            error.text = "No key.txt found. Tried:\n" + candidates.joinToString("\n") { it.absolutePath } + "\n\nPush with:\nadb push ~/openai.key /sdcard/Download/key.txt\nor:\nadb push ~/openai.key /sdcard/Android/data/com.gross.aidreamcommunicator.beta2/files/key.txt"
                             return@button
                         }
                         val raw = f.readText().trim()
@@ -529,9 +537,9 @@ class StudioActivity: AppCompatActivity() {
                         if (key.length > 8192) throw IllegalArgumentException("File too large (${key.length})")
                         token.setText(key)
                         token.setSelection(key.length)
-                        note("Loaded key from /sdcard/Download/key.txt (${key.length} chars)")
+                        note("Loaded key from ${f.absolutePath} (${key.length} chars)")
                     } catch (e: Exception) {
-                        error.text = "Could not read /sdcard/Download/key.txt: ${e.message}"
+                        error.text = "Could not read key.txt: ${e.message}"
                     }
                 }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * resources.displayMetrics.density).toInt() })
             }
