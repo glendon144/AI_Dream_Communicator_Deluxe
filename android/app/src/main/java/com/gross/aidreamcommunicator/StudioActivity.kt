@@ -544,7 +544,7 @@ class StudioActivity: AppCompatActivity() {
                 }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * resources.displayMetrics.density).toInt() })
             }
             val help = if(i==0) "For Quinn use your Mac’s address, e.g. http://m6:8080. Loopback points to this phone. Leave the key blank for HTTP."
-                else "Use an HTTPS OpenAI-compatible server, e.g. https://inference.baseten.co/v1. Reenter your key after closing the editor."
+                else "Use https://api.openai.com/v1 for OpenAI. Keys are session-only — reenter after closing the editor, or use Pick file / Load key.txt."
             val form = dialog(name).setMessage(help)
                 .setView(scroll(group(endpoint,model,imageModel,pickRow,autoRow,error)))
                 .setPositiveButton(if(pending==null) "Use" else "Continue",null).show()
