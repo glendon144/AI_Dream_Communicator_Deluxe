@@ -27,15 +27,22 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `generated_images` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `docId` INTEGER NOT NULL, `prompt` TEXT NOT NULL, `modelId` TEXT NOT NULL, `timestamp` TEXT NOT NULL, `sourcePassage` TEXT NOT NULL, `sourceStart` INTEGER NOT NULL, `sourceEnd` INTEGER NOT NULL, `imagePath` TEXT NOT NULL, `publicPath` TEXT NOT NULL)")
+    }
+}
+
 @Database(
     entities = [
         ArchivePage::class, ArchivePageFts::class,
         Weave::class, DreamCapture::class, HistoryEntry::class,
         AiMemory::class,
         SessionEvent::class, CandidateMemory::class, TopicCluster::class,
-        OpenLoopEntity::class, SessionCapsule::class, PromotionLog::class
+        OpenLoopEntity::class, SessionCapsule::class, PromotionLog::class,
+        GeneratedImage::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -50,4 +57,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun openLoopDao(): OpenLoopDao
     abstract fun sessionCapsuleDao(): SessionCapsuleDao
     abstract fun promotionLogDao(): PromotionLogDao
+    abstract fun generatedImageDao(): GeneratedImageDao
 }

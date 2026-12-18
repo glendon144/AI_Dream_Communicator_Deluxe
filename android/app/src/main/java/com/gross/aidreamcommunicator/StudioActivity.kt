@@ -134,6 +134,7 @@ class StudioActivity: AppCompatActivity() {
         column.addView(LinearLayout(this).apply {
             addView(prompt,LinearLayout.LayoutParams(0,-2,1f))
             addView(button("Ask / Run"){ command() })
+            addView(button("Illustrate"){ illustrate() })
         })
         switch(mode)
         // Handle incoming share (ACTION_SEND) — document sharing flow
@@ -561,6 +562,171 @@ class StudioActivity: AppCompatActivity() {
             else -> dialog("FunKit commands").setMessage("$ LIST [filter]\n$ OPEN id\n$ NEW title\n$ SAVE\n$ ASK question\n$ SPEAK\n$ OPML\n$ TREE\n$ DREAM\n$ PROVIDER").show()
         }
     }
+    private fun illustrate() {
+        val passage = selected()
+        if (passage.isBlank()) {
+            note("Highlight a passage to illustrate")
+            return
+        }
+        val docId = doc.id
+        val start = body.selectionStart.coerceAtLeast(0)
+        val end = body.selectionEnd.coerceAtLeast(0).coerceAtMost(body.text.length)
+        val s = minOf(start, end)
+        val e = maxOf(start, end)
+        // Prompt review — seeded with selection, user edits, Generate is spend confirmation (brief §2)
+        val promptField = EditText(this).apply {
+            setText(passage)
+            setSelection(0, passage.length)
+            hint = "Edit the image prompt"
+            minLines = 3
+            gravity = Gravity.TOP
+        }
+        val imageModelKey = "image_model"
+        val currentImageModel = prefs.getString(imageModelKey, "") ?: ""
+        val modelField = EditText(this).apply {
+            hint = "Image model ID (e.g. dall-e-3, gpt-image-1)"
+            setText(currentImageModel)
+        }
+        val error = TextView(this).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        val promptGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@StudioActivity).apply { text = "Prompt (seeded from selection)"; textSize = 12f })
+            addView(promptField)
+        }
+        val modelGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@StudioActivity).apply { text = "Image model"; textSize = 12f })
+            addView(modelField)
+        }
+        val form = dialog("Illustrate").setMessage("Review the prompt — nothing is sent until you tap Generate. One tap, one image.")
+            .setView(scroll(group(promptGroup, modelGroup, error)))
+            .setPositiveButton("Generate", null).setNegativeButton("Cancel", null).show()
+        form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val prompt = promptField.text.toString().trim()
+            val imageModel = modelField.text.toString().trim()
+            if (prompt.isBlank()) {
+                error.text = "Enter a prompt"
+                return@setOnClickListener
+            }
+            if (imageModel.isBlank()) {
+                error.text = "Enter an image model ID"
+                return@setOnClickListener
+            }
+            // Save image model for next time — same surface as Ask model
+            prefs.edit().putString(imageModelKey, imageModel).apply()
+            val address = prefs.getString(profile+"url","").orEmpty()
+            if (address.isBlank() || (prefs.getBoolean(profile+"needsKey",false) && secret.isBlank())) {
+                providers { illustrate() }
+                return@setOnClickListener
+            }
+            // HTTPS only (brief §3)
+            if (address.startsWith("http://")) {
+                error.text = "Image generation requires HTTPS. Use https://api.openai.com/v1"
+                return@setOnClickListener
+            }
+            val provider = try {
+                Provider.configure(profile=="Remote", address, prefs.getString(profile+"model","") ?: "", secret)
+            } catch (e: Exception) {
+                error.text = e.message ?: "Check provider"
+                return@setOnClickListener
+            }
+            form.dismiss()
+            // World-locked progress (brief §5) — dialog, not Toast (Go head-locked Toast is missed)
+            val progress = dialog("Generating image").setMessage("Calling ${imageModel} — one image, one charge…").setCancelable(false).show()
+            busy = true; update()
+            lifecycleScope.launch {
+                try {
+                    val bytes = withContext(Dispatchers.IO) {
+                        provider.generateImage(prompt, imageModel)
+                    }
+                    // Downsample on load for Go memory (brief §5 — 990fc25 generalized)
+                    val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                    val maxW = 1024 // display width on Go
+                    var sample = 1
+                    while (opts.outWidth / sample > maxW) sample *= 2
+                    val decodeOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                    val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+                        ?: error("Could not decode image")
+                    // Save to public Pictures + Archive (brief §4)
+                    val timestamp = java.time.Instant.now().toString()
+                    val safeDoc = docId.takeIf { it != 0L } ?: 0L
+                    val filename = "img-${safeDoc}-${System.currentTimeMillis()}.png"
+                    val pubDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+                    pubDir?.mkdirs()
+                    val publicFile = File(pubDir, filename)
+                    val appDir = getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: File(filesDir, "Pictures")
+                    appDir.mkdirs()
+                    val appFile = File(appDir, filename)
+                    // Write both; public is primary for Gallery/MTP/adb pull
+                    java.io.FileOutputStream(publicFile).use { it.write(bytes) }
+                    java.io.FileOutputStream(appFile).use { it.write(bytes) }
+                    sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(publicFile)))
+                    // Provenance record (brief §4 — prompt-as-sent, model, timestamp, anchor)
+                    val rec = com.gross.aidreamcommunicator.data.GeneratedImage(
+                        docId = safeDoc, prompt = prompt, modelId = imageModel, timestamp = timestamp,
+                        sourcePassage = passage, sourceStart = s, sourceEnd = e,
+                        imagePath = appFile.absolutePath, publicPath = publicFile.absolutePath
+                    )
+                    val imageId = withContext(Dispatchers.IO) { com.gross.aidreamcommunicator.data.DatabaseProvider.get(this@StudioActivity).generatedImageDao().insert(rec) }
+                    progress.dismiss()
+                    // Insert image adjacent to passage — show in document view
+                    showImageInDocument(bmp, rec, publicFile)
+                    note("Image saved to Pictures/${filename} (#${imageId})")
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    progress.dismiss()
+                    val reason = e.message ?: "Image generation failed"
+                    // Plain in-app message, no retry (brief §3)
+                    if (!isFinishing && !isDestroyed) {
+                        // World-locked dialog (brief §5)
+                        dialog("Image failed").setMessage(reason + "\n\nNo second charge — one tap, one call. Check the API key and image model ID.")
+                            .setPositiveButton("Edit") { _, _ -> illustrate() }.setNegativeButton("Dismiss", null).show()
+                    }
+                } finally { busy = false; update() }
+            }
+        }
+    }
+
+    private fun showImageInDocument(bmp: android.graphics.Bitmap, rec: com.gross.aidreamcommunicator.data.GeneratedImage, file: File) {
+        // Display the image fit-to-width (Go display) below the body, with provenance caption
+        try {
+            val imageView = android.widget.ImageView(this).apply {
+                setImageBitmap(bmp)
+                adjustViewBounds = true
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                // Memory: tag the bitmap for later recycle if needed
+                tag = rec.id
+            }
+            val caption = TextView(this).apply {
+                text = "Image #${rec.id} · ${rec.modelId} · ${rec.timestamp.take(19)} · prompt: \"${rec.prompt.take(80)}\" · from: \"${rec.sourcePassage.take(40)}…\""
+                textSize = 11f
+                setTextColor(0xFF666666.toInt())
+                setPadding((8 * resources.displayMetrics.density).toInt(), 4, (8 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt())
+            }
+            // Insert adjacent to body — add to column below body
+            val idx = column.indexOfChild(body)
+            if (idx >= 0) {
+                column.addView(imageView, idx + 1, LinearLayout.LayoutParams(-1, -2))
+                column.addView(caption, idx + 2, LinearLayout.LayoutParams(-1, -2))
+            } else {
+                column.addView(imageView)
+                column.addView(caption)
+            }
+            // Tap image to open full file
+            imageView.setOnClickListener {
+                try {
+                    val uri = androidx.core.content.FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+                    startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, "image/png"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) })
+                } catch (_: Exception) {
+                    note("Image at ${file.absolutePath}")
+                }
+            }
+        } catch (e: Exception) {
+            note("Could not display image: ${e.message}")
+        }
+    }
+
     private fun ask(question: String, context: String = selected()) {
         require(!busy && question.isNotBlank()) { "Enter a question and wait for any pending reply" }
         val address = prefs.getString(profile+"url","").orEmpty()
