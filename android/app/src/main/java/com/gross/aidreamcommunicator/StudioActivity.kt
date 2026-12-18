@@ -505,20 +505,40 @@ class StudioActivity: AppCompatActivity() {
                 }
                 if(name==profile) setText(secret)
             }
+            val error = TextView(this).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
             val pickRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(token, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(button("Pick file") {
                     pendingTokenEdit = token
-                    // text/* covers .txt, * /* as fallback for Go's file picker which may not filter
-                    pickTokenFile.launch(arrayOf("text/*", "*/*"))
+                    // Quest SAF can hide Downloads when filtering text/* — use */* so every file shows; still tolerates .txt
+                    pickTokenFile.launch(arrayOf("*/*"))
                 }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * resources.displayMetrics.density).toInt() })
             }
-            val error = TextView(this).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+            val autoRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(button("Load /sdcard/Download/key.txt") {
+                    try {
+                        val f = java.io.File("/sdcard/Download/key.txt")
+                        if (!f.exists()) {
+                            error.text = "No key at /sdcard/Download/key.txt — push with: adb push ~/openai.key /sdcard/Download/key.txt"
+                            return@button
+                        }
+                        val raw = f.readText().trim()
+                        val key = raw.lines().firstOrNull { it.isNotBlank() }?.trim()?.replace("\uFEFF","") ?: raw.trim()
+                        if (key.length > 8192) throw IllegalArgumentException("File too large (${key.length})")
+                        token.setText(key)
+                        token.setSelection(key.length)
+                        note("Loaded key from /sdcard/Download/key.txt (${key.length} chars)")
+                    } catch (e: Exception) {
+                        error.text = "Could not read /sdcard/Download/key.txt: ${e.message}"
+                    }
+                }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * resources.displayMetrics.density).toInt() })
+            }
             val help = if(i==0) "For Quinn use your Mac’s address, e.g. http://m6:8080. Loopback points to this phone. Leave the key blank for HTTP."
                 else "Use an HTTPS OpenAI-compatible server, e.g. https://inference.baseten.co/v1. Reenter your key after closing the editor."
             val form = dialog(name).setMessage(help)
-                .setView(scroll(group(endpoint,model,imageModel,pickRow,error)))
+                .setView(scroll(group(endpoint,model,imageModel,pickRow,autoRow,error)))
                 .setPositiveButton(if(pending==null) "Use" else "Continue",null).show()
             form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val provider = runCatching {
