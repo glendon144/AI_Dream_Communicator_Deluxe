@@ -494,7 +494,8 @@ class StudioActivity: AppCompatActivity() {
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
                 setText(prefs.getString(name+"url",""))
             }
-            val model = field("Model ID").apply { setText(prefs.getString(name+"model","")) }
+            val model = field("Chat model ID").apply { setText(prefs.getString(name+"model","")) }
+            val imageModel = field("Image model ID (e.g. gpt-image-1)").apply { setText(prefs.getString("image_model","")) }
             var reused = name==profile && secret.isNotEmpty()
             val token = field("API key · session only").apply {
                 inputType = 129
@@ -517,7 +518,7 @@ class StudioActivity: AppCompatActivity() {
             val help = if(i==0) "For Quinn use your Mac’s address, e.g. http://m6:8080. Loopback points to this phone. Leave the key blank for HTTP."
                 else "Use an HTTPS OpenAI-compatible server, e.g. https://inference.baseten.co/v1. Reenter your key after closing the editor."
             val form = dialog(name).setMessage(help)
-                .setView(scroll(group(endpoint,model,pickRow,error)))
+                .setView(scroll(group(endpoint,model,imageModel,pickRow,error)))
                 .setPositiveButton(if(pending==null) "Use" else "Continue",null).show()
             form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val provider = runCatching {
@@ -534,11 +535,16 @@ class StudioActivity: AppCompatActivity() {
                 }
                 profile=name
                 secret=provider.key
+                val trimmedImageModel = imageModel.text.toString().trim()
                 prefs.edit().putString("profile",name).putString(name+"url",provider.url)
-                    .putString(name+"model",provider.model).putBoolean(name+"needsKey",secret.isNotEmpty()).apply()
+                    .putString(name+"model",provider.model).putBoolean(name+"needsKey",secret.isNotEmpty())
+                    .putString("image_model", trimmedImageModel).apply()
                 update()
                 form.dismiss()
-                if(pending==null) note("$name saved · "+provider.model)
+                if(pending==null) {
+                    val suffix = if (trimmedImageModel.isNotBlank()) " · image $trimmedImageModel" else ""
+                    note("$name saved · "+provider.model + suffix)
+                }
                 else runCatching { pending() }.onFailure { note(it.message ?: "Could not resume Ask") }
             }
         }.show()
