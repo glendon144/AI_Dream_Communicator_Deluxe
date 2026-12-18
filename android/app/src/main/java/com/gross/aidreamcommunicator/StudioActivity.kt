@@ -417,14 +417,43 @@ class StudioActivity: AppCompatActivity() {
                     androidx.core.app.ActivityCompat.requestPermissions(this, arrayOf(perm), 1001)
                 }
             }
-            val target = column
-            if (target.width == 0 || target.height == 0) {
+            // Print-friendly capture — Alfred noted dark-on-black doesn't survive off-device.
+            // Render heading + body as black-on-white, like the document Share path saves clean text.
+            val printView = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(android.graphics.Color.WHITE)
+                val pad = (16 * resources.displayMetrics.density).toInt()
+                setPadding(pad, pad, pad, pad)
+            }
+            val titleView = TextView(this).apply {
+                text = heading.text.toString().ifBlank { "Untitled" }
+                setTextColor(android.graphics.Color.BLACK)
+                textSize = 20f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            }
+            val bodyView = TextView(this).apply {
+                text = body.text.toString().ifBlank { "(empty document)" }
+                setTextColor(android.graphics.Color.BLACK)
+                textSize = 15f
+                // Allow wrapping, same as body EditText
+            }
+            val gap = (12 * resources.displayMetrics.density).toInt()
+            printView.addView(titleView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = gap })
+            printView.addView(bodyView, LinearLayout.LayoutParams(-1, -2))
+            // Measure at screen width for readable line length
+            val width = (resources.displayMetrics.widthPixels * 0.9).toInt().coerceIn(720, 1080)
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
+            val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            printView.measure(widthSpec, heightSpec)
+            printView.layout(0, 0, printView.measuredWidth, printView.measuredHeight)
+            if (printView.measuredWidth == 0 || printView.measuredHeight == 0) {
                 note("View not ready")
                 return
             }
-            val bitmap = Bitmap.createBitmap(target.width, target.height, Bitmap.Config.ARGB_8888)
+            val bitmap = Bitmap.createBitmap(printView.measuredWidth, printView.measuredHeight, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
-            target.draw(canvas)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            printView.draw(canvas)
             val dir = getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: File(filesDir, "Pictures")
             dir.mkdirs()
             val base = if (doc.id != 0L) "doc-${doc.id}" else "doc-new"
