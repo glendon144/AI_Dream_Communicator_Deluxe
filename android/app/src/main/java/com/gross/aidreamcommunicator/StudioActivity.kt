@@ -188,13 +188,46 @@ class StudioActivity: AppCompatActivity() {
             note("Nothing to share")
             return
         }
+        // Go (pacific) VR: system chooser is head-locked and doesn't accept 3DoF controller.
+        // Use file-based sharing that's world-locked in Oculus TV.
+        if (isPacific()) {
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 23) {
+                    val perm = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    if (androidx.core.content.ContextCompat.checkSelfPermission(this, perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        androidx.core.app.ActivityCompat.requestPermissions(this, arrayOf(perm), 1002)
+                    }
+                }
+                val pubDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    ?: getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                pubDir?.mkdirs()
+                val safeTitle = cur.title.take(40).replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "doc" }
+                val file = File(pubDir, "$safeTitle-${System.currentTimeMillis()}.txt")
+                file.writeText(cur.title + "\n\n" + cur.body)
+                sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(file)))
+                val msg = "Document saved to Download/${file.name}\n\nFull path:\n${file.absolutePath}\n\nFind it in Files → Download or pull via:\nadb pull \"${file.absolutePath}\" ~/Downloads/"
+                AlertDialog.Builder(this).setTitle("Document shared").setMessage(msg).setPositiveButton("OK", null)
+                    .setNegativeButton("Open Folder") { _, _ ->
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(Uri.parse("file://${pubDir?.absolutePath}"), "resource/folder")
+                            }
+                            startActivity(intent)
+                        } catch (_: Exception) { }
+                    }.show()
+                note("Shared to Download/${file.name}")
+                return
+            } catch (e: Exception) {
+                // Fall through to chooser as fallback
+                note("File share failed: ${e.message} — trying system chooser")
+            }
+        }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, cur.title)
             putExtra(Intent.EXTRA_TEXT, cur.body)
             addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         }
-        // Also allow sharing as file via chooser
         try {
             startActivity(Intent.createChooser(send, "Share document"))
         } catch (e: Exception) {
